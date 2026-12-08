@@ -1,0 +1,255 @@
+#!/usr/bin/env node
+/**
+ * Patches expo-audio's MetadataInjectingPlayer.kt on Android so that
+ * MetadataForwardingListener explicitly forwards all Media3 Player.Listener
+ * callbacks instead of relying on Kotlin interface delegation (`by listener`),
+ * which silently drops Java default methods (such as `onTimelineChanged` and
+ * `onMediaItemTransition`) and causes MediaSession `Invalid PlayerInfo update`
+ * crashes when AudioPlaylist items are added or changed.
+ */
+
+const fs = require('fs');
+const path = require('path');
+
+const targetPath = path.join(
+  __dirname,
+  '..',
+  'node_modules',
+  'expo-audio',
+  'android',
+  'src',
+  'main',
+  'java',
+  'expo',
+  'modules',
+  'audio',
+  'service',
+  'MetadataInjectingPlayer.kt',
+);
+
+if (!fs.existsSync(targetPath)) {
+  console.log('[patch-expo-audio] MetadataInjectingPlayer.kt not found, skipping.');
+  process.exit(0);
+}
+
+const content = fs.readFileSync(targetPath, 'utf8');
+
+if (content.includes('override fun onTimelineChanged(')) {
+  console.log('[patch-expo-audio] MetadataInjectingPlayer.kt already patched.');
+  process.exit(0);
+}
+
+const originalImports = [
+  'import androidx.media3.common.FlagSet',
+  'import androidx.media3.common.ForwardingPlayer',
+  'import androidx.media3.common.MediaMetadata',
+  'import androidx.media3.common.Player',
+  'import androidx.media3.common.util.UnstableApi',
+].join('\n');
+
+const patchedImports = [
+  'import androidx.media3.common.AudioAttributes',
+  'import androidx.media3.common.DeviceInfo',
+  'import androidx.media3.common.FlagSet',
+  'import androidx.media3.common.ForwardingPlayer',
+  'import androidx.media3.common.MediaItem',
+  'import androidx.media3.common.MediaMetadata',
+  'import androidx.media3.common.PlaybackException',
+  'import androidx.media3.common.PlaybackParameters',
+  'import androidx.media3.common.Player',
+  'import androidx.media3.common.Timeline',
+  'import androidx.media3.common.TrackSelectionParameters',
+  'import androidx.media3.common.Tracks',
+  'import androidx.media3.common.VideoSize',
+  'import androidx.media3.common.text.Cue',
+  'import androidx.media3.common.text.CueGroup',
+  'import androidx.media3.common.util.UnstableApi',
+].join('\n');
+
+const originalListenerBlock = `  private inner class MetadataForwardingListener(
+    private val listener: Player.Listener
+  ) : Player.Listener by listener {
+    override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+      listener.onMediaMetadataChanged(this@MetadataInjectingPlayer.mediaMetadata)
+    }
+
+    override fun onEvents(player: Player, events: Player.Events) {
+      listener.onEvents(this@MetadataInjectingPlayer, events)
+    }
+  }`;
+
+const patchedListenerBlock = `  // Explicitly forward every Player.Listener callback because Kotlin \`by\` delegation
+  // does not forward Java default interface methods, which drops timeline/transition updates.
+  private inner class MetadataForwardingListener(
+    private val listener: Player.Listener
+  ) : Player.Listener {
+    override fun onEvents(player: Player, events: Player.Events) {
+      listener.onEvents(this@MetadataInjectingPlayer, events)
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+      listener.onTimelineChanged(timeline, reason)
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+      listener.onMediaItemTransition(mediaItem, reason)
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+      listener.onTracksChanged(tracks)
+    }
+
+    override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
+      listener.onMediaMetadataChanged(this@MetadataInjectingPlayer.mediaMetadata)
+    }
+
+    override fun onPlaylistMetadataChanged(mediaMetadata: MediaMetadata) {
+      listener.onPlaylistMetadataChanged(mediaMetadata)
+    }
+
+    override fun onIsLoadingChanged(isLoading: Boolean) {
+      listener.onIsLoadingChanged(isLoading)
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onLoadingChanged(isLoading: Boolean) {
+      listener.onIsLoadingChanged(isLoading)
+    }
+
+    override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+      listener.onAvailableCommandsChanged(availableCommands)
+    }
+
+    override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+      listener.onTrackSelectionParametersChanged(parameters)
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onPlayerStateChanged(playWhenReady: Boolean, playbackState: Int) {
+      listener.onPlayerStateChanged(playWhenReady, playbackState)
+    }
+
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      listener.onPlaybackStateChanged(playbackState)
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      listener.onPlayWhenReadyChanged(playWhenReady, reason)
+    }
+
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+      listener.onPlaybackSuppressionReasonChanged(playbackSuppressionReason)
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+      listener.onIsPlayingChanged(isPlaying)
+    }
+
+    override fun onRepeatModeChanged(repeatMode: Int) {
+      listener.onRepeatModeChanged(repeatMode)
+    }
+
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+      listener.onShuffleModeEnabledChanged(shuffleModeEnabled)
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+      listener.onPlayerError(error)
+    }
+
+    override fun onPlayerErrorChanged(error: PlaybackException?) {
+      listener.onPlayerErrorChanged(error)
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onPositionDiscontinuity(reason: Int) {
+      listener.onPositionDiscontinuity(reason)
+    }
+
+    override fun onPositionDiscontinuity(
+      oldPosition: Player.PositionInfo,
+      newPosition: Player.PositionInfo,
+      reason: Int
+    ) {
+      listener.onPositionDiscontinuity(oldPosition, newPosition, reason)
+    }
+
+    override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+      listener.onPlaybackParametersChanged(playbackParameters)
+    }
+
+    override fun onSeekBackIncrementChanged(seekBackIncrementMs: Long) {
+      listener.onSeekBackIncrementChanged(seekBackIncrementMs)
+    }
+
+    override fun onSeekForwardIncrementChanged(seekForwardIncrementMs: Long) {
+      listener.onSeekForwardIncrementChanged(seekForwardIncrementMs)
+    }
+
+    override fun onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs: Long) {
+      listener.onMaxSeekToPreviousPositionChanged(maxSeekToPreviousPositionMs)
+    }
+
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+      listener.onAudioSessionIdChanged(audioSessionId)
+    }
+
+    override fun onAudioAttributesChanged(audioAttributes: AudioAttributes) {
+      listener.onAudioAttributesChanged(audioAttributes)
+    }
+
+    override fun onVolumeChanged(volume: Float) {
+      listener.onVolumeChanged(volume)
+    }
+
+    override fun onSkipSilenceEnabledChanged(skipSilenceEnabled: Boolean) {
+      listener.onSkipSilenceEnabledChanged(skipSilenceEnabled)
+    }
+
+    override fun onDeviceInfoChanged(deviceInfo: DeviceInfo) {
+      listener.onDeviceInfoChanged(deviceInfo)
+    }
+
+    override fun onDeviceVolumeChanged(volume: Int, muted: Boolean) {
+      listener.onDeviceVolumeChanged(volume, muted)
+    }
+
+    override fun onVideoSizeChanged(videoSize: VideoSize) {
+      listener.onVideoSizeChanged(videoSize)
+    }
+
+    override fun onSurfaceSizeChanged(width: Int, height: Int) {
+      listener.onSurfaceSizeChanged(width, height)
+    }
+
+    override fun onRenderedFirstFrame() {
+      listener.onRenderedFirstFrame()
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onCues(cues: List<Cue>) {
+      listener.onCues(cues)
+    }
+
+    override fun onCues(cueGroup: CueGroup) {
+      listener.onCues(cueGroup)
+    }
+
+    override fun onMetadata(metadata: androidx.media3.common.Metadata) {
+      listener.onMetadata(metadata)
+    }
+  }`;
+
+const normalized = content.replace(/\r\n/g, '\n');
+
+if (!normalized.includes(originalImports) || !normalized.includes(originalListenerBlock)) {
+  console.error('[patch-expo-audio] Unexpected MetadataInjectingPlayer.kt structure; patch not applied.');
+  process.exit(1);
+}
+
+const updated = normalized
+  .replace(originalImports, patchedImports)
+  .replace(originalListenerBlock, patchedListenerBlock);
+
+fs.writeFileSync(targetPath, updated, 'utf8');
+console.log('[patch-expo-audio] Successfully patched MetadataInjectingPlayer.kt.');

@@ -319,7 +319,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
 
     getTrackArtworkUri(track.id, track.uri).then((artworkUrl) => {
-      if (artworkUrl && playlistRef.current === playlist) {
+      if (
+        artworkUrl &&
+        playlistRef.current === playlist &&
+        currentTrackIdRef.current === track.id
+      ) {
         try {
           playlist.updateLockScreenMetadata({
             ...baseMeta,
