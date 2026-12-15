@@ -14,6 +14,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import { usePlayer } from '../context/PlayerContext';
+import { isEqualizerSupported } from '../../modules/music-equalizer';
 
 const BAND_LABELS = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'] as const;
 
@@ -28,6 +29,7 @@ const PRESETS: Record<string, [number, number, number, number, number]> = {
 
 export default function EqualizerScreen() {
   const { themeColors, equalizer, setEqualizer } = usePlayer();
+  const eqSupported = isEqualizerSupported();
 
   useFocusEffect(
     useCallback(() => {
@@ -88,6 +90,23 @@ export default function EqualizerScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
+        {!eqSupported ? (
+          <View
+            style={[
+              styles.noticeCard,
+              {
+                backgroundColor: themeColors.surface,
+                borderColor: themeColors.border,
+              },
+            ]}
+          >
+            <Ionicons name="information-circle-outline" size={18} color={themeColors.primaryLight} />
+            <Text style={styles.noticeText}>
+              Hardware equalizer effects apply on Android native builds (APK / Dev Client).
+            </Text>
+          </View>
+        ) : null}
+
         <Text style={styles.sectionLabel}>Presets</Text>
         <View style={styles.presetsWrap}>
           {Object.keys(PRESETS).map((presetName) => {
@@ -211,6 +230,21 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: SPACING.lg,
     paddingBottom: SPACING.xxl,
+  },
+  noticeCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    padding: SPACING.md,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    marginBottom: SPACING.md,
+  },
+  noticeText: {
+    flex: 1,
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    lineHeight: 17,
   },
   sectionLabel: {
     color: COLORS.textSecondary,

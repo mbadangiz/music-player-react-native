@@ -32,6 +32,10 @@ import {
 } from '../services/mediaScanner';
 import { getTrackArtworkUri } from '../services/artworkExtractor';
 import { storage } from '../services/storage';
+import {
+  applyEqualizerToPlaylist,
+  releaseEqualizer,
+} from '../../modules/music-equalizer';
 
 const LOCK_SCREEN_OPTIONS: AudioLockScreenOptions = {
   showNextTrack: true,
@@ -200,6 +204,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const isReorderingQueueRef = useRef(false);
   const shuffleRef = useRef(shuffle);
   const repeatModeRef = useRef(repeatMode);
+  const equalizerRef = useRef(equalizer);
 
   useEffect(() => {
     queueRef.current = queue;
@@ -242,8 +247,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setEqualizer = useCallback((eq: EqualizerSettings) => {
+    equalizerRef.current = eq;
     setEqualizerState(eq);
     storage.saveEqualizer(eq);
+    void applyEqualizerToPlaylist(playlistRef.current, eq.enabled, eq.bands);
   }, []);
 
   const recordRecent = useCallback((trackId: string) => {
@@ -411,11 +418,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           setPlaylists(savedPlaylists);
           setFavoriteIds(savedFavorites);
           setRecentIds(savedRecent);
+          shuffleRef.current = savedPrefs.shuffle;
           setShuffle(savedPrefs.shuffle);
+          repeatModeRef.current = savedPrefs.repeatMode;
           setRepeatMode(savedPrefs.repeatMode);
           setThemeIdState(savedTheme);
           setAccentIdState(savedAccent);
           setTrackOverrides(savedOverrides);
+          equalizerRef.current = savedEq;
           setEqualizerState(savedEq);
           if (playlistRef.current) {
             playlistRef.current.loop = toPlaylistLoop(savedPrefs.repeatMode);
@@ -469,6 +479,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // Ignore
       }
       try {
+        releaseEqualizer();
+      } catch {
+        // Ignore
+      }
+      try {
         playlist?.destroy();
       } catch {
         // Ignore
@@ -476,6 +491,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playlistRef.current = null;
     };
   }, [recordRecent, syncLockScreenForTrack]);
+
+  useEffect(() => {
+    equalizerRef.current = equalizer;
+    if (playlistRef.current && currentTrack) {
+      void applyEqualizerToPlaylist(
+        playlistRef.current,
+        equalizer.enabled,
+        equalizer.bands,
+      );
+    }
+  }, [equalizer, isPlaying, currentTrack]);
 
   const rescanLibrary = useCallback(async () => {
     setIsScanning(true);
@@ -522,6 +548,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setDuration(track.duration);
       playlist.skipTo(index);
       playlist.play();
+      void applyEqualizerToPlaylist(
+        playlist,
+        equalizerRef.current.enabled,
+        equalizerRef.current.bands,
+      );
       syncLockScreenForTrack(playlist, track);
       recordRecent(track.id);
     },
@@ -730,6 +761,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const dismissPlayer = useCallback(() => {
     const playlist = playlistRef.current;
     lockScreenActiveRef.current = false;
+    releaseEqualizer();
     try {
       playlist?.pause();
       playlist?.clearLockScreenControls();
