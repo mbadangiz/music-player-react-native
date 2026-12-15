@@ -1,7 +1,16 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Animated,
   BackHandler,
+  Easing,
   FlatList,
   PanResponder,
   Pressable,
@@ -18,20 +27,69 @@ import { AddToPlaylistModal } from '../components/AddToPlaylistModal';
 import { ArtworkTile } from '../components/ArtworkTile';
 import { TrackRow } from '../components/TrackRow';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress, usePlayer } from '../context/PlayerContext';
 import type { Track } from '../types/music';
 import { formatDuration } from '../utils/formatters';
+
+interface PlayerSliderSectionProps {
+  trackDuration: number;
+  primaryColor: string;
+  primaryLightColor: string;
+  borderColor: string;
+  onSeekTo: (seconds: number) => Promise<void>;
+}
+
+const PlayerSliderSection = memo(function PlayerSliderSection({
+  trackDuration,
+  primaryColor,
+  primaryLightColor,
+  borderColor,
+  onSeekTo,
+}: PlayerSliderSectionProps) {
+  const { currentTime, duration } = usePlaybackProgress();
+  const [isSeeking, setIsSeeking] = useState(false);
+  const [seekPreview, setSeekPreview] = useState(0);
+
+  const sliderValue = isSeeking ? seekPreview : currentTime;
+  const maxDuration = duration > 0 ? duration : Math.max(trackDuration, 1);
+
+  return (
+    <View style={styles.sliderSection}>
+      <Slider
+        style={styles.slider}
+        minimumValue={0}
+        maximumValue={maxDuration}
+        value={Math.min(sliderValue, maxDuration)}
+        minimumTrackTintColor={primaryColor}
+        maximumTrackTintColor={borderColor}
+        thumbTintColor={primaryLightColor}
+        onSlidingStart={() => {
+          setIsSeeking(true);
+        }}
+        onValueChange={(val) => setSeekPreview(val)}
+        onSlidingComplete={async (val) => {
+          setIsSeeking(false);
+          await onSeekTo(val);
+        }}
+      />
+      <View style={styles.timeRow}>
+        <Text style={styles.timeText}>{formatDuration(sliderValue)}</Text>
+        <Text style={styles.timeText}>{formatDuration(maxDuration)}</Text>
+      </View>
+    </View>
+  );
+});
 
 export default function PlayerScreen() {
   const {
     themeColors,
     queue,
+    currentIndex,
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     shuffle,
     repeatMode,
+    getCurrentTime,
     togglePlayPause,
     playNext,
     playPrevious,
@@ -41,73 +99,219 @@ export default function PlayerScreen() {
     playTrack,
     isFavorite,
     toggleFavorite,
+    requestFindInList,
   } = usePlayer();
 
-  const { width } = useWindowDimensions();
-  const artworkSize = Math.min(width - 48, 340);
+  const { width, height } = useWindowDimensions();
+  const safeWidth = Math.max(width, 320);
+  const safeHeight = Math.max(height, 640);
+  const artworkSize = Math.min(safeWidth - 48, 340);
 
   const [showQueue, setShowQueue] = useState(false);
-  const [isSeeking, setIsSeeking] = useState(false);
-  const [isSliderTouched, setIsSliderTouched] = useState(false);
-  const [seekPreview, setSeekPreview] = useState(0);
   const [modalTrack, setModalTrack] = useState<Track | null>(null);
 
+  const [sheetY] = useState(() => new Animated.Value(safeHeight));
   const [swipeX] = useState(() => new Animated.Value(0));
 
-  const artworkOpacity = useMemo(
-    () =>
-      swipeX.interpolate({
-        inputRange: [-140, 0, 140],
-        outputRange: [0.45, 1, 0.45],
-        extrapolate: 'clamp',
-      }),
-    [swipeX],
+  const isAnimatingSwipeRef = useRef(false);
+  const queueListRef = useRef<FlatList<Track>>(null);
+
+  // Smooth entry slide-up on mount
+  useEffect(() => {
+    sheetY.setValue(safeHeight);
+    Animated.timing(sheetY, {
+      toValue: 0,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [safeHeight, sheetY]);
+
+  const closePlayer = useCallback(
+    (afterClose?: () => void) => {
+      sheetY.stopAnimation();
+      Animated.timing(sheetY, {
+        toValue: safeHeight,
+        duration: 200,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (!finished) return;
+        if (afterClose) {
+          afterClose();
+        } else {
+          router.back();
+        }
+      });
+    },
+    [safeHeight, sheetY],
   );
 
-  const panResponder = useMemo(
+  const hasMultiple = queue.length > 1;
+  const prevTrack =
+    hasMultiple && currentIndex >= 0
+      ? queue[(currentIndex - 1 + queue.length) % queue.length]
+      : null;
+  const nextTrack =
+    hasMultiple && currentIndex >= 0
+      ? queue[(currentIndex + 1) % queue.length]
+      : null;
+
+  // Reset carousel offset on the exact frame currentTrack swaps
+  useLayoutEffect(() => {
+    swipeX.setValue(0);
+    isAnimatingSwipeRef.current = false;
+  }, [currentTrack?.id, swipeX]);
+
+  const triggerSlideToTrack = useCallback(
+    (direction: 'next' | 'prev') => {
+      if (!hasMultiple) {
+        if (direction === 'next') playNext();
+        else playPrevious(true);
+        return;
+      }
+
+      if (isAnimatingSwipeRef.current) {
+        swipeX.stopAnimation();
+        swipeX.setValue(0);
+        isAnimatingSwipeRef.current = false;
+        if (direction === 'next') playNext();
+        else playPrevious(true);
+        return;
+      }
+
+      isAnimatingSwipeRef.current = true;
+      const targetX = direction === 'next' ? -safeWidth : safeWidth;
+      Animated.timing(swipeX, {
+        toValue: targetX,
+        duration: 210,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (!finished) {
+          isAnimatingSwipeRef.current = false;
+          return;
+        }
+        if (direction === 'next') {
+          playNext();
+        } else {
+          playPrevious(true);
+        }
+      });
+    },
+    [hasMultiple, playNext, playPrevious, safeWidth, swipeX],
+  );
+
+  const handleNextPress = useCallback(() => {
+    triggerSlideToTrack('next');
+  }, [triggerSlideToTrack]);
+
+  const handlePrevPress = useCallback(() => {
+    if (getCurrentTime() > 3) {
+      playPrevious(false);
+      return;
+    }
+    triggerSlideToTrack('prev');
+  }, [getCurrentTime, playPrevious, triggerSlideToTrack]);
+
+  const handleFindInList = useCallback(() => {
+    if (!currentTrack) return;
+    requestFindInList(currentTrack.id);
+    closePlayer(() => {
+      if (router.canDismiss()) {
+        router.dismissAll();
+      }
+      router.navigate('/');
+    });
+  }, [closePlayer, currentTrack, requestFindInList]);
+
+  // Top bar vertical drag-down to dismiss
+  const topBarPanResponder = useMemo(
     () =>
       PanResponder.create({
-        onMoveShouldSetPanResponder: (_, g) => {
-          if (showQueue || isSliderTouched || isSeeking) {
-            return false;
+        onMoveShouldSetPanResponder: (_, g) =>
+          !showQueue && g.dy > 8 && g.dy > Math.abs(g.dx) * 1.2,
+        onPanResponderMove: (_, g) => {
+          if (g.dy > 0) {
+            sheetY.setValue(g.dy);
           }
-          return Math.abs(g.dx) > 16 && Math.abs(g.dx) > Math.abs(g.dy) * 1.25;
         },
+        onPanResponderRelease: (_, g) => {
+          if (g.dy > 110 || g.vy > 0.65) {
+            closePlayer();
+          } else {
+            Animated.spring(sheetY, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 5,
+              speed: 18,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(sheetY, {
+            toValue: 0,
+            useNativeDriver: true,
+          }).start();
+        },
+      }),
+    [closePlayer, sheetY, showQueue],
+  );
+
+  // Artwork horizontal carousel pan responder
+  const horizontalPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) =>
+          !showQueue &&
+          Math.abs(g.dx) > 10 &&
+          Math.abs(g.dx) > Math.abs(g.dy) * 1.15,
         onPanResponderTerminationRequest: () => false,
         onPanResponderMove: (_, g) => {
-          const clamped = Math.max(-140, Math.min(140, g.dx * 0.65));
+          const resistance = hasMultiple ? 1 : 0.28;
+          const clamped = Math.max(
+            -safeWidth,
+            Math.min(safeWidth, g.dx * resistance),
+          );
           swipeX.setValue(clamped);
         },
         onPanResponderRelease: (_, g) => {
-          const isSwipeLeft = g.dx < -55 || g.vx < -0.45;
-          const isSwipeRight = g.dx > 55 || g.vx > 0.45;
+          if (!hasMultiple) {
+            Animated.spring(swipeX, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 7,
+              speed: 18,
+            }).start();
+            return;
+          }
+
+          const isSwipeLeft = g.dx < -safeWidth * 0.2 || g.vx < -0.4;
+          const isSwipeRight = g.dx > safeWidth * 0.2 || g.vx > 0.4;
 
           if (isSwipeLeft || isSwipeRight) {
-            const exitOffset = isSwipeLeft ? -140 : 140;
-            const enterOffset = isSwipeLeft ? 72 : -72;
+            const targetX = isSwipeLeft ? -safeWidth : safeWidth;
             Animated.timing(swipeX, {
-              toValue: exitOffset,
-              duration: 110,
+              toValue: targetX,
+              duration: 185,
+              easing: Easing.out(Easing.cubic),
               useNativeDriver: true,
-            }).start(() => {
+            }).start(({ finished }) => {
+              if (!finished) {
+                return;
+              }
               if (isSwipeLeft) {
                 playNext();
               } else {
-                playPrevious();
+                playPrevious(true);
               }
-              swipeX.setValue(enterOffset);
-              Animated.spring(swipeX, {
-                toValue: 0,
-                useNativeDriver: true,
-                bounciness: 6,
-                speed: 18,
-              }).start();
             });
           } else {
             Animated.spring(swipeX, {
               toValue: 0,
               useNativeDriver: true,
-              bounciness: 8,
+              bounciness: 6,
+              speed: 20,
             }).start();
           }
         },
@@ -118,8 +322,25 @@ export default function PlayerScreen() {
           }).start();
         },
       }),
-    [isSeeking, isSliderTouched, playNext, playPrevious, showQueue, swipeX],
+    [hasMultiple, playNext, playPrevious, safeWidth, showQueue, swipeX],
   );
+
+  // Scroll Up Next queue near currentIndex when toggled open
+  useEffect(() => {
+    if (!showQueue || currentIndex < 0 || currentIndex >= queue.length) return;
+    const timer = setTimeout(() => {
+      try {
+        queueListRef.current?.scrollToIndex({
+          index: currentIndex,
+          animated: false,
+          viewPosition: 0.35,
+        });
+      } catch {
+        // Fallback handled by onScrollToIndexFailed
+      }
+    }, 30);
+    return () => clearTimeout(timer);
+  }, [showQueue, currentIndex, queue.length]);
 
   useFocusEffect(
     useCallback(() => {
@@ -132,247 +353,552 @@ export default function PlayerScreen() {
           setShowQueue(false);
           return true;
         }
-        router.back();
+        closePlayer();
         return true;
       });
       return () => sub.remove();
-    }, [modalTrack, showQueue]),
+    }, [closePlayer, modalTrack, showQueue]),
+  );
+
+  // Interpolations for smooth sheet & carousel motion
+  const backdropOpacity = useMemo(
+    () =>
+      sheetY.interpolate({
+        inputRange: [0, safeHeight],
+        outputRange: [0.7, 0],
+        extrapolate: 'clamp',
+      }),
+    [safeHeight, sheetY],
+  );
+
+  const sheetScale = useMemo(
+    () =>
+      sheetY.interpolate({
+        inputRange: [0, safeHeight],
+        outputRange: [1, 0.94],
+        extrapolate: 'clamp',
+      }),
+    [safeHeight, sheetY],
+  );
+
+  const centerScale = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [-safeWidth, 0, safeWidth],
+        outputRange: [0.86, 1, 0.86],
+        extrapolate: 'clamp',
+      }),
+    [safeWidth, swipeX],
+  );
+
+  const centerOpacity = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [-safeWidth, 0, safeWidth],
+        outputRange: [0.35, 1, 0.35],
+        extrapolate: 'clamp',
+      }),
+    [safeWidth, swipeX],
+  );
+
+  const nextTranslateX = useMemo(
+    () => Animated.add(swipeX, safeWidth),
+    [safeWidth, swipeX],
+  );
+
+  const nextScale = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [-safeWidth, 0],
+        outputRange: [1, 0.86],
+        extrapolate: 'clamp',
+      }),
+    [safeWidth, swipeX],
+  );
+
+  const nextOpacity = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [-safeWidth, -safeWidth * 0.15, 0],
+        outputRange: [1, 0.72, 0.35],
+        extrapolate: 'clamp',
+      }),
+    [safeWidth, swipeX],
+  );
+
+  const prevTranslateX = useMemo(
+    () => Animated.add(swipeX, -safeWidth),
+    [safeWidth, swipeX],
+  );
+
+  const prevScale = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [0, safeWidth],
+        outputRange: [0.86, 1],
+        extrapolate: 'clamp',
+      }),
+    [safeWidth, swipeX],
+  );
+
+  const prevOpacity = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [0, safeWidth * 0.15, safeWidth],
+        outputRange: [0.35, 0.72, 1],
+        extrapolate: 'clamp',
+      }),
+    [safeWidth, swipeX],
+  );
+
+  const metaTranslateX = useMemo(
+    () => Animated.multiply(swipeX, 0.14),
+    [swipeX],
+  );
+
+  const metaOpacity = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [-safeWidth * 0.7, 0, safeWidth * 0.7],
+        outputRange: [0.2, 1, 0.2],
+        extrapolate: 'clamp',
+      }),
+    [safeWidth, swipeX],
   );
 
   if (!currentTrack) {
     return (
-      <SafeAreaView style={styles.screen}>
-        <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={10}>
-            <Ionicons name="chevron-down" size={26} color={COLORS.textPrimary} />
-          </Pressable>
-          <Text style={styles.topLabel}>Now Playing</Text>
-          <View style={{ width: 26 }} />
-        </View>
-        <View style={styles.emptyWrap}>
-          <Ionicons name="musical-notes-outline" size={48} color={COLORS.textMuted} />
-          <Text style={styles.emptyText}>No track selected</Text>
-        </View>
-      </SafeAreaView>
+      <View style={styles.modalRoot}>
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]} />
+        <Animated.View
+          style={[
+            styles.sheetContainer,
+            {
+              backgroundColor: themeColors.background,
+              transform: [{ translateY: sheetY }, { scale: sheetScale }],
+            },
+          ]}
+        >
+          <SafeAreaView style={styles.screen}>
+            <View style={styles.topBar}>
+              <Pressable onPress={() => closePlayer()} hitSlop={10}>
+                <Ionicons name="chevron-down" size={26} color={COLORS.textPrimary} />
+              </Pressable>
+              <Text style={styles.topLabel}>Now Playing</Text>
+              <View style={{ width: 26 }} />
+            </View>
+            <View style={styles.emptyWrap}>
+              <Ionicons name="musical-notes-outline" size={48} color={COLORS.textMuted} />
+              <Text style={styles.emptyText}>No track selected</Text>
+            </View>
+          </SafeAreaView>
+        </Animated.View>
+      </View>
     );
   }
 
-  const sliderValue = isSeeking ? seekPreview : currentTime;
-  const maxDuration = duration > 0 ? duration : Math.max(currentTrack.duration, 1);
-
   return (
-    <SafeAreaView
-      style={[styles.screen, { backgroundColor: themeColors.background }]}
-      edges={['top', 'bottom']}
-    >
-      <View style={styles.topBar}>
-        <Pressable onPress={() => router.back()} hitSlop={12} style={styles.topBtn}>
-          <Ionicons name="chevron-down" size={26} color={COLORS.textPrimary} />
-        </Pressable>
-
-        <View style={styles.topCenter}>
-          <Text style={styles.topLabel}>NOW PLAYING</Text>
-          <Text numberOfLines={1} style={styles.topSub}>
-            {currentTrack.album}
-          </Text>
-        </View>
-
-        <Pressable
-          onPress={() => setShowQueue((prev) => !prev)}
-          hitSlop={12}
-          style={[styles.topBtn, showQueue && styles.topBtnActive]}
+    <View style={styles.modalRoot}>
+      <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]} />
+      <Animated.View
+        style={[
+          styles.sheetContainer,
+          {
+            backgroundColor: themeColors.background,
+            transform: [{ translateY: sheetY }, { scale: sheetScale }],
+          },
+        ]}
+      >
+        <SafeAreaView
+          style={[styles.screen, { backgroundColor: themeColors.background }]}
+          edges={['top', 'bottom']}
         >
-          <Ionicons
-            name="list"
-            size={22}
-            color={showQueue ? COLORS.primaryLight : COLORS.textPrimary}
-          />
-        </Pressable>
-      </View>
-
-      {showQueue ? (
-        <View style={styles.queueContainer}>
-          <Text style={styles.queueHeading}>
-            Up Next ({queue.length} {queue.length === 1 ? 'track' : 'tracks'})
-          </Text>
-          <FlatList
-            data={queue}
-            keyExtractor={(item, index) => `${item.id}_${index}`}
-            renderItem={({ item }) => (
-              <TrackRow
-                track={item}
-                isActive={item.id === currentTrack.id}
-                isPlaying={isPlaying}
-                isFavorite={isFavorite(item.id)}
-                onPress={() => playTrack(item, queue)}
-                onToggleFavorite={() => toggleFavorite(item.id)}
-                onMorePress={() => setModalTrack(item)}
-              />
-            )}
-          />
-        </View>
-      ) : (
-        <View style={styles.playerBody} {...panResponder.panHandlers}>
-          <Animated.View
-            style={[
-              styles.swipeableContent,
-              {
-                opacity: artworkOpacity,
-                transform: [{ translateX: swipeX }],
-              },
-            ]}
-          >
-            <View style={styles.artworkWrap}>
-              <ArtworkTile
-                seed={`${currentTrack.album}-${currentTrack.artist}`}
-                trackId={currentTrack.id}
-                trackUri={currentTrack.uri}
-                size={artworkSize}
-                borderRadius={RADIUS.lg}
-                isActive
-              />
-            </View>
-
-            <View style={styles.trackMetaRow}>
-              <View style={styles.trackMetaText}>
-                <Text numberOfLines={1} style={styles.title}>
-                  {currentTrack.title}
-                </Text>
-                <Text numberOfLines={1} style={styles.artist}>
-                  {currentTrack.artist} · {currentTrack.extension}
-                </Text>
-              </View>
-
-              <Pressable
-                onPress={() => toggleFavorite(currentTrack.id)}
-                hitSlop={10}
-                style={styles.metaIconBtn}
-              >
-                <Ionicons
-                  name={isFavorite(currentTrack.id) ? 'heart' : 'heart-outline'}
-                  size={24}
-                  color={
-                    isFavorite(currentTrack.id)
-                      ? COLORS.primaryLight
-                      : COLORS.textSecondary
-                  }
-                />
-              </Pressable>
-
-              <Pressable
-                onPress={() => router.push('/equalizer')}
-                hitSlop={10}
-                style={styles.metaIconBtn}
-              >
-                <Ionicons name="options-outline" size={22} color={COLORS.textSecondary} />
-              </Pressable>
-
-              <Pressable
-                onPress={() => setModalTrack(currentTrack)}
-                hitSlop={10}
-                style={styles.metaIconBtn}
-              >
-                <Ionicons name="add-circle-outline" size={24} color={COLORS.textSecondary} />
-              </Pressable>
-            </View>
-          </Animated.View>
-
-          <View
-            style={styles.sliderSection}
-            onTouchStart={() => {
-              setIsSliderTouched(true);
-            }}
-            onTouchEnd={() => {
-              setIsSliderTouched(false);
-            }}
-            onTouchCancel={() => {
-              setIsSliderTouched(false);
-            }}
-          >
-            <Slider
-              style={styles.slider}
-              minimumValue={0}
-              maximumValue={maxDuration}
-              value={Math.min(sliderValue, maxDuration)}
-              minimumTrackTintColor={COLORS.primary}
-              maximumTrackTintColor={COLORS.border}
-              thumbTintColor={COLORS.primaryLight}
-              onSlidingStart={() => {
-                setIsSeeking(true);
-              }}
-              onValueChange={(val) => setSeekPreview(val)}
-              onSlidingComplete={async (val) => {
-                setIsSeeking(false);
-                setIsSliderTouched(false);
-                await seekTo(val);
-              }}
-            />
-            <View style={styles.timeRow}>
-              <Text style={styles.timeText}>{formatDuration(sliderValue)}</Text>
-              <Text style={styles.timeText}>{formatDuration(maxDuration)}</Text>
-            </View>
-          </View>
-
-          <View style={styles.controlsRow}>
-            <Pressable onPress={toggleShuffle} hitSlop={12} style={styles.secondaryControl}>
-              <Ionicons
-                name="shuffle"
-                size={22}
-                color={shuffle ? COLORS.primaryLight : COLORS.textMuted}
-              />
+          <View style={styles.topBar} {...topBarPanResponder.panHandlers}>
+            <Pressable onPress={() => closePlayer()} hitSlop={12} style={styles.topBtn}>
+              <Ionicons name="chevron-down" size={26} color={COLORS.textPrimary} />
             </Pressable>
 
-            <Pressable onPress={playPrevious} hitSlop={12} style={styles.skipControl}>
-              <Ionicons name="play-skip-back" size={30} color={COLORS.textPrimary} />
-            </Pressable>
+            <View style={styles.topCenter}>
+              <View style={styles.dragPill} />
+              <Text style={styles.topLabel}>NOW PLAYING</Text>
+              <Text numberOfLines={1} style={styles.topSub}>
+                {currentTrack.album}
+              </Text>
+            </View>
 
             <Pressable
-              onPress={togglePlayPause}
-              style={({ pressed }) => [
-                styles.playButton,
-                { backgroundColor: themeColors.primary, shadowColor: themeColors.primary },
-                pressed && { transform: [{ scale: 0.96 }] },
-              ]}
+              onPress={() => setShowQueue((prev) => !prev)}
+              hitSlop={12}
+              style={[styles.topBtn, showQueue && styles.topBtnActive]}
             >
               <Ionicons
-                name={isPlaying ? 'pause' : 'play'}
-                size={34}
-                color={COLORS.white}
-                style={!isPlaying ? { marginLeft: 3 } : undefined}
+                name="list"
+                size={22}
+                color={showQueue ? themeColors.primaryLight : COLORS.textPrimary}
               />
             </Pressable>
+          </View>
 
-            <Pressable onPress={playNext} hitSlop={12} style={styles.skipControl}>
-              <Ionicons name="play-skip-forward" size={30} color={COLORS.textPrimary} />
-            </Pressable>
-
-            <Pressable onPress={cycleRepeatMode} hitSlop={12} style={styles.secondaryControl}>
-              <View>
-                <Ionicons
-                  name="repeat"
-                  size={22}
-                  color={repeatMode !== 'off' ? COLORS.primaryLight : COLORS.textMuted}
-                />
-                {repeatMode === 'one' ? (
-                  <View style={styles.repeatOneBadge}>
-                    <Text style={styles.repeatOneText}>1</Text>
-                  </View>
+          {showQueue ? (
+            <View style={styles.queueContainer}>
+              <View style={styles.queueHeaderRow}>
+                <Text style={styles.queueHeading}>
+                  Up Next ({queue.length} {queue.length === 1 ? 'track' : 'tracks'})
+                </Text>
+                {currentIndex >= 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      queueListRef.current?.scrollToIndex({
+                        index: currentIndex,
+                        animated: true,
+                        viewPosition: 0.35,
+                      });
+                    }}
+                    style={[
+                      styles.queueLocateBtn,
+                      { backgroundColor: themeColors.primaryMuted },
+                    ]}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name="locate-outline"
+                      size={14}
+                      color={themeColors.primaryLight}
+                    />
+                    <Text
+                      style={[
+                        styles.queueLocateText,
+                        { color: themeColors.primaryLight },
+                      ]}
+                    >
+                      Current
+                    </Text>
+                  </Pressable>
                 ) : null}
               </View>
-            </Pressable>
-          </View>
-        </View>
-      )}
+              <FlatList
+                ref={queueListRef}
+                data={queue}
+                keyExtractor={(item, index) => `${item.id}_${index}`}
+                onScrollToIndexFailed={(info) => {
+                  queueListRef.current?.scrollToOffset({
+                    offset: info.averageItemLength * info.index,
+                    animated: false,
+                  });
+                }}
+                renderItem={({ item }) => (
+                  <TrackRow
+                    track={item}
+                    isActive={item.id === currentTrack.id}
+                    isPlaying={isPlaying}
+                    isFavorite={isFavorite(item.id)}
+                    onPress={() => playTrack(item, queue)}
+                    onToggleFavorite={() => toggleFavorite(item.id)}
+                    onMorePress={() => setModalTrack(item)}
+                  />
+                )}
+              />
+            </View>
+          ) : (
+            <View style={styles.playerBody}>
+              <View
+                style={styles.carouselDismissWrap}
+                {...topBarPanResponder.panHandlers}
+              >
+                <View
+                  style={styles.carouselViewport}
+                  {...horizontalPanResponder.panHandlers}
+                >
+                {prevTrack ? (
+                  <Animated.View
+                    key={`prev-${prevTrack.id}`}
+                    pointerEvents="none"
+                    style={[
+                      styles.carouselSlide,
+                      {
+                        width: safeWidth,
+                        opacity: prevOpacity,
+                        transform: [
+                          { translateX: prevTranslateX },
+                          { scale: prevScale },
+                        ],
+                      },
+                    ]}
+                  >
+                    <View style={styles.artworkShadow}>
+                      <ArtworkTile
+                        seed={`${prevTrack.album}-${prevTrack.artist}`}
+                        trackId={prevTrack.id}
+                        trackUri={prevTrack.uri}
+                        size={artworkSize}
+                        borderRadius={RADIUS.lg}
+                        isActive
+                      />
+                    </View>
+                  </Animated.View>
+                ) : null}
 
-      <AddToPlaylistModal
-        track={modalTrack}
-        onClose={() => setModalTrack(null)}
-      />
-    </SafeAreaView>
+                <Animated.View
+                  key={`curr-${currentTrack.id}`}
+                  style={[
+                    styles.carouselSlide,
+                    {
+                      width: safeWidth,
+                      opacity: centerOpacity,
+                      transform: [{ translateX: swipeX }, { scale: centerScale }],
+                    },
+                  ]}
+                >
+                  <View style={styles.artworkShadow}>
+                    <ArtworkTile
+                      seed={`${currentTrack.album}-${currentTrack.artist}`}
+                      trackId={currentTrack.id}
+                      trackUri={currentTrack.uri}
+                      size={artworkSize}
+                      borderRadius={RADIUS.lg}
+                      isActive
+                    />
+                  </View>
+                </Animated.View>
+
+                {nextTrack ? (
+                  <Animated.View
+                    key={`next-${nextTrack.id}`}
+                    pointerEvents="none"
+                    style={[
+                      styles.carouselSlide,
+                      {
+                        width: safeWidth,
+                        opacity: nextOpacity,
+                        transform: [
+                          { translateX: nextTranslateX },
+                          { scale: nextScale },
+                        ],
+                      },
+                    ]}
+                  >
+                    <View style={styles.artworkShadow}>
+                      <ArtworkTile
+                        seed={`${nextTrack.album}-${nextTrack.artist}`}
+                        trackId={nextTrack.id}
+                        trackUri={nextTrack.uri}
+                        size={artworkSize}
+                        borderRadius={RADIUS.lg}
+                        isActive
+                      />
+                    </View>
+                  </Animated.View>
+                ) : null}
+                </View>
+              </View>
+
+              <View style={styles.lowerSection}>
+                <View style={styles.trackMetaRow}>
+                  <Animated.View
+                    style={[
+                      styles.trackMetaText,
+                      {
+                        opacity: metaOpacity,
+                        transform: [{ translateX: metaTranslateX }],
+                      },
+                    ]}
+                  >
+                    <Text numberOfLines={1} style={styles.title}>
+                      {currentTrack.title}
+                    </Text>
+                    <Text numberOfLines={1} style={styles.artist}>
+                      {currentTrack.artist} · {currentTrack.extension}
+                    </Text>
+                  </Animated.View>
+
+                  <Pressable
+                    onPress={() => toggleFavorite(currentTrack.id)}
+                    hitSlop={10}
+                    style={styles.metaIconBtn}
+                    accessibilityLabel="Toggle favorite"
+                  >
+                    <Ionicons
+                      name={isFavorite(currentTrack.id) ? 'heart' : 'heart-outline'}
+                      size={23}
+                      color={
+                        isFavorite(currentTrack.id)
+                          ? themeColors.primaryLight
+                          : COLORS.textSecondary
+                      }
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push('/equalizer')}
+                    hitSlop={10}
+                    style={styles.metaIconBtn}
+                    accessibilityLabel="Open equalizer"
+                  >
+                    <Ionicons
+                      name="options-outline"
+                      size={22}
+                      color={COLORS.textSecondary}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setModalTrack(currentTrack)}
+                    hitSlop={10}
+                    style={styles.metaIconBtn}
+                    accessibilityLabel="Add to playlist"
+                  >
+                    <Ionicons
+                      name="add-circle-outline"
+                      size={23}
+                      color={COLORS.textSecondary}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleFindInList}
+                    hitSlop={10}
+                    style={styles.metaIconBtn}
+                    accessibilityLabel="Find in list"
+                  >
+                    <Ionicons
+                      name="locate-outline"
+                      size={22}
+                      color={COLORS.textSecondary}
+                    />
+                  </Pressable>
+                </View>
+
+                <PlayerSliderSection
+                  trackDuration={currentTrack.duration}
+                  primaryColor={themeColors.primary}
+                  primaryLightColor={themeColors.primaryLight}
+                  borderColor={themeColors.border}
+                  onSeekTo={seekTo}
+                />
+
+                <View style={styles.controlsRow}>
+                  <Pressable
+                    onPress={toggleShuffle}
+                    hitSlop={14}
+                    style={({ pressed }) => [
+                      styles.secondaryControl,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityLabel="Toggle shuffle"
+                  >
+                    <Ionicons
+                      name="shuffle"
+                      size={22}
+                      color={shuffle ? themeColors.primaryLight : COLORS.textMuted}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handlePrevPress}
+                    hitSlop={12}
+                    style={({ pressed }) => [
+                      styles.skipControl,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityLabel="Previous track"
+                  >
+                    <Ionicons name="play-skip-back" size={30} color={COLORS.textPrimary} />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={togglePlayPause}
+                    style={({ pressed }) => [
+                      styles.playButton,
+                      {
+                        backgroundColor: themeColors.primary,
+                        shadowColor: themeColors.primary,
+                      },
+                      pressed && { transform: [{ scale: 0.95 }] },
+                    ]}
+                    accessibilityLabel={isPlaying ? 'Pause' : 'Play'}
+                  >
+                    <Ionicons
+                      name={isPlaying ? 'pause' : 'play'}
+                      size={34}
+                      color={COLORS.white}
+                      style={!isPlaying ? { marginLeft: 3 } : undefined}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleNextPress}
+                    hitSlop={12}
+                    style={({ pressed }) => [
+                      styles.skipControl,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityLabel="Next track"
+                  >
+                    <Ionicons
+                      name="play-skip-forward"
+                      size={30}
+                      color={COLORS.textPrimary}
+                    />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={cycleRepeatMode}
+                    hitSlop={14}
+                    style={({ pressed }) => [
+                      styles.secondaryControl,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityLabel="Cycle repeat mode"
+                  >
+                    <View>
+                      <Ionicons
+                        name="repeat"
+                        size={22}
+                        color={
+                          repeatMode !== 'off'
+                            ? themeColors.primaryLight
+                            : COLORS.textMuted
+                        }
+                      />
+                      {repeatMode === 'one' ? (
+                        <View
+                          style={[
+                            styles.repeatOneBadge,
+                            { backgroundColor: themeColors.primary },
+                          ]}
+                        >
+                          <Text style={styles.repeatOneText}>1</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          )}
+
+          <AddToPlaylistModal
+            track={modalTrack}
+            onClose={() => setModalTrack(null)}
+          />
+        </SafeAreaView>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  modalRoot: {
+    flex: 1,
+  },
+  backdrop: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#000000',
+  },
+  sheetContainer: {
+    flex: 1,
+    overflow: 'hidden',
+  },
   screen: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -399,6 +925,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.md,
   },
+  dragPill: {
+    width: 34,
+    height: 3.5,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    marginBottom: 6,
+  },
   topLabel: {
     color: COLORS.textMuted,
     fontSize: 10,
@@ -423,39 +956,74 @@ const styles = StyleSheet.create({
   queueContainer: {
     flex: 1,
   },
+  queueHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: SPACING.sm,
+  },
   queueHeading: {
     color: COLORS.textSecondary,
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.8,
-    paddingHorizontal: SPACING.lg,
-    paddingBottom: SPACING.sm,
+  },
+  queueLocateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: 5,
+    borderRadius: RADIUS.full,
+  },
+  queueLocateText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   playerBody: {
     flex: 1,
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.xl,
     paddingBottom: SPACING.xxl,
   },
-  swipeableContent: {
+  carouselDismissWrap: {
     flex: 1,
-    justifyContent: 'space-between',
   },
-  artworkWrap: {
+  carouselViewport: {
     flex: 1,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  carouselSlide: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  artworkShadow: {
+    borderRadius: RADIUS.lg,
+    elevation: 14,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+  },
+  lowerSection: {
+    paddingHorizontal: SPACING.xl,
   },
   trackMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: 2,
     marginBottom: SPACING.md,
   },
   trackMetaText: {
     flex: 1,
     gap: 4,
+    marginRight: SPACING.xs,
   },
   title: {
     color: COLORS.textPrimary,

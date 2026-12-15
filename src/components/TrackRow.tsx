@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
@@ -11,16 +11,18 @@ interface TrackRowProps {
   isActive: boolean;
   isPlaying: boolean;
   isFavorite: boolean;
+  isHighlighted?: boolean;
   onPress: () => void;
   onToggleFavorite: () => void;
   onMorePress?: () => void;
 }
 
-export function TrackRow({
+export const TrackRow = memo(function TrackRow({
   track,
   isActive,
   isPlaying,
   isFavorite,
+  isHighlighted = false,
   onPress,
   onToggleFavorite,
   onMorePress,
@@ -31,6 +33,7 @@ export function TrackRow({
       style={({ pressed }) => [
         styles.row,
         isActive && styles.rowActive,
+        isHighlighted && styles.rowHighlighted,
         pressed && styles.rowPressed,
       ]}
     >
@@ -79,7 +82,7 @@ export function TrackRow({
       ) : null}
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {
@@ -91,6 +94,11 @@ const styles = StyleSheet.create({
   },
   rowActive: {
     backgroundColor: COLORS.primaryMuted,
+  },
+  rowHighlighted: {
+    backgroundColor: 'rgba(59, 130, 246, 0.28)',
+    borderLeftWidth: 3,
+    borderLeftColor: COLORS.primaryLight,
   },
   rowPressed: {
     opacity: 0.75,

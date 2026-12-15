@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, getArtworkPalette } from '../constants/theme';
-import { getTrackArtworkUri } from '../services/artworkExtractor';
+import {
+  getCachedTrackArtworkUri,
+  getTrackArtworkUri,
+} from '../services/artworkExtractor';
 
 interface ArtworkTileProps {
   seed: string;
@@ -15,7 +18,7 @@ interface ArtworkTileProps {
   isActive?: boolean;
 }
 
-export function ArtworkTile({
+export const ArtworkTile = memo(function ArtworkTile({
   seed,
   trackId,
   trackUri,
@@ -25,12 +28,19 @@ export function ArtworkTile({
   isActive = false,
 }: ArtworkTileProps) {
   const [darkBg, accent] = getArtworkPalette(seed);
-  const [resolved, setResolved] = useState<{ id: string; uri: string | null } | null>(null);
+  const syncCached = trackId ? getCachedTrackArtworkUri(trackId) : undefined;
+  const [resolved, setResolved] = useState<{ id: string; uri: string | null } | null>(() =>
+    syncCached !== undefined && trackId ? { id: trackId, uri: syncCached } : null,
+  );
+  const [wasCachedOnTrackChange] = useState(() => syncCached !== undefined);
   const iconSize = Math.round(size * 0.44);
 
   useEffect(() => {
     let active = true;
     if (!trackId || !trackUri) {
+      return;
+    }
+    if (getCachedTrackArtworkUri(trackId) !== undefined) {
       return;
     }
 
@@ -45,7 +55,12 @@ export function ArtworkTile({
     };
   }, [trackId, trackUri]);
 
-  const artworkUri = trackId && resolved?.id === trackId ? resolved.uri : null;
+  const artworkUri =
+    syncCached !== undefined
+      ? syncCached
+      : trackId && resolved?.id === trackId
+        ? resolved.uri
+        : null;
 
   return (
     <View
@@ -64,9 +79,12 @@ export function ArtworkTile({
       {artworkUri ? (
         <Image
           source={{ uri: artworkUri }}
+          recyclingKey={trackId}
+          cachePolicy="memory-disk"
+          priority={isActive ? 'high' : 'normal'}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          transition={150}
+          transition={wasCachedOnTrackChange || syncCached !== undefined ? 0 : 120}
         />
       ) : (
         <>
@@ -90,7 +108,7 @@ export function ArtworkTile({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

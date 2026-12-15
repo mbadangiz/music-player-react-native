@@ -10,16 +10,36 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlaybackProgress, usePlayer } from '../context/PlayerContext';
 import { ArtworkTile } from './ArtworkTile';
+
+function MiniPlayerProgress({
+  borderColor,
+  fillColor,
+}: {
+  borderColor: string;
+  fillColor: string;
+}) {
+  const { currentTime, duration } = usePlaybackProgress();
+  const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
+
+  return (
+    <View style={[styles.progressTrack, { backgroundColor: borderColor }]}>
+      <View
+        style={[
+          styles.progressFill,
+          { width: `${progress * 100}%`, backgroundColor: fillColor },
+        ]}
+      />
+    </View>
+  );
+}
 
 export function MiniPlayer() {
   const {
     themeColors,
     currentTrack,
     isPlaying,
-    currentTime,
-    duration,
     togglePlayPause,
     playNext,
     dismissPlayer,
@@ -66,8 +86,6 @@ export function MiniPlayer() {
     return null;
   }
 
-  const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
-
   return (
     <Animated.View
       {...panResponder.panHandlers}
@@ -84,14 +102,10 @@ export function MiniPlayer() {
         onPress={() => router.push('/player')}
         style={({ pressed }) => [pressed && { opacity: 0.92 }]}
       >
-        <View style={[styles.progressTrack, { backgroundColor: themeColors.border }]}>
-          <View
-            style={[
-              styles.progressFill,
-              { width: `${progress * 100}%`, backgroundColor: themeColors.primary },
-            ]}
-          />
-        </View>
+        <MiniPlayerProgress
+          borderColor={themeColors.border}
+          fillColor={themeColors.primary}
+        />
 
         <View style={styles.content}>
           <ArtworkTile

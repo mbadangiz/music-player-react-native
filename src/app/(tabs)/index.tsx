@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   BackHandler,
@@ -63,6 +63,8 @@ export default function LibraryScreen() {
     playShuffled,
     isFavorite,
     toggleFavorite,
+    findInListTarget,
+    clearFindInList,
   } = usePlayer();
 
   const [activeTab, setActiveTab] = useState<LibraryTab>('songs');
@@ -71,6 +73,10 @@ export default function LibraryScreen() {
   const [sortBy, setSortBy] = useState<SortOption>('title_asc');
   const [sortModalVisible, setSortModalVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [highlightedTrackId, setHighlightedTrackId] = useState<string | null>(null);
+
+  const songsListRef = useRef<FlatList<Track>>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [sortTranslateY] = useState(() => new Animated.Value(480));
 
@@ -177,6 +183,69 @@ export default function LibraryScreen() {
     () => (selectedGroup ? sortTracks(selectedGroup.tracks, sortBy) : sortedTracks),
     [selectedGroup, sortBy, sortedTracks],
   );
+
+  // Handle "Find in list" requests from PlayerScreen
+  useEffect(() => {
+    if (!findInListTarget) return;
+
+    const timer = setTimeout(() => {
+      if (activeTab !== 'songs') {
+        setActiveTab('songs');
+        return;
+      }
+      if (selectedGroup) {
+        setSelectedGroup(null);
+        return;
+      }
+      if (searchQuery.length > 0) {
+        setSearchQuery('');
+        return;
+      }
+
+      const targetIdx = displayedTracks.findIndex(
+        (t) => t.id === findInListTarget.trackId,
+      );
+      if (targetIdx === -1) {
+        clearFindInList();
+        return;
+      }
+
+      try {
+        songsListRef.current?.scrollToIndex({
+          index: targetIdx,
+          animated: true,
+          viewPosition: 0.45,
+        });
+      } catch {
+        // Fallback handled by onScrollToIndexFailed
+      }
+      setHighlightedTrackId(findInListTarget.trackId);
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+      highlightTimerRef.current = setTimeout(() => {
+        setHighlightedTrackId(null);
+      }, 2200);
+      clearFindInList();
+    }, 50);
+
+    return () => clearTimeout(timer);
+  }, [
+    activeTab,
+    clearFindInList,
+    displayedTracks,
+    findInListTarget,
+    searchQuery,
+    selectedGroup,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   const currentSortLabel =
     SORT_OPTIONS.find((opt) => opt.key === sortBy)?.label ?? 'Name (A → Z)';
@@ -333,9 +402,24 @@ export default function LibraryScreen() {
 
       {activeTab === 'songs' || selectedGroup ? (
         <FlatList
+          ref={songsListRef}
           data={displayedTracks}
+          extraData={highlightedTrackId}
           keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled"
+          onScrollToIndexFailed={(info) => {
+            songsListRef.current?.scrollToOffset({
+              offset: Math.max(0, info.averageItemLength * info.index),
+              animated: false,
+            });
+            setTimeout(() => {
+              songsListRef.current?.scrollToIndex({
+                index: info.index,
+                animated: true,
+                viewPosition: 0.45,
+              });
+            }, 80);
+          }}
           refreshControl={
             <RefreshControl
               refreshing={isScanning}
@@ -408,6 +492,7 @@ export default function LibraryScreen() {
               isActive={currentTrack?.id === item.id}
               isPlaying={isPlaying}
               isFavorite={isFavorite(item.id)}
+              isHighlighted={highlightedTrackId === item.id}
               onPress={() => {
                 playTrack(item, displayedTracks);
                 router.push('/player');

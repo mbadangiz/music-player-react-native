@@ -30,7 +30,10 @@ import {
   requestAudioPermission,
   scanDeviceAudio,
 } from '../services/mediaScanner';
-import { getTrackArtworkUri } from '../services/artworkExtractor';
+import {
+  getTrackArtworkUri,
+  prefetchTrackArtwork,
+} from '../services/artworkExtractor';
 import { storage } from '../services/storage';
 import {
   applyEqualizerToPlaylist,
@@ -117,21 +120,22 @@ interface PlayerContextValue {
   currentIndex: number;
   currentTrack: Track | null;
   isPlaying: boolean;
-  isBuffering: boolean;
-  currentTime: number;
-  duration: number;
   shuffle: boolean;
   repeatMode: RepeatMode;
+  getCurrentTime: () => number;
   playTrack: (track: Track, newQueue?: Track[]) => void;
   playShuffled: (tracksToPlay: Track[]) => void;
   playNextInQueue: (track: Track) => void;
   togglePlayPause: () => void;
   playNext: () => void;
-  playPrevious: () => void;
+  playPrevious: (forcePrevious?: boolean) => void;
   seekTo: (seconds: number) => Promise<void>;
   dismissPlayer: () => void;
   toggleShuffle: () => void;
   cycleRepeatMode: () => void;
+  findInListTarget: { trackId: string; nonce: number } | null;
+  requestFindInList: (trackId: string) => void;
+  clearFindInList: () => void;
 
   // Favorites, Recent, Playlists
   favoriteIds: string[];
@@ -148,7 +152,14 @@ interface PlayerContextValue {
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
 }
 
+interface PlaybackProgressContextValue {
+  isBuffering: boolean;
+  currentTime: number;
+  duration: number;
+}
+
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+const PlaybackProgressContext = createContext<PlaybackProgressContextValue | null>(null);
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const playlistRef = useRef<AudioPlaylist | null>(null);
@@ -180,6 +191,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [duration, setDuration] = useState(0);
   const [shuffle, setShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('off');
+  const [findInListTarget, setFindInListTarget] = useState<{
+    trackId: string;
+    nonce: number;
+  } | null>(null);
 
   // Collections state
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
@@ -202,6 +217,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const currentTrackIdRef = useRef<string | null>(null);
   const currentTimeRef = useRef(currentTime);
   const isReorderingQueueRef = useRef(false);
+  const nativeQueueSyncedRef = useRef(true);
+  const queueSyncGenerationRef = useRef(0);
+  const isMountedRef = useRef(true);
   const shuffleRef = useRef(shuffle);
   const repeatModeRef = useRef(repeatMode);
   const equalizerRef = useRef(equalizer);
@@ -232,6 +250,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playlistRef.current.loop = toPlaylistLoop(repeatMode);
     }
   }, [repeatMode]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (queue.length === 0 || currentIndex < 0) return;
+    const toWarm: Track[] = [];
+    for (let offset = -2; offset <= 2; offset += 1) {
+      const idx = (currentIndex + offset + queue.length) % queue.length;
+      if (queue[idx]) {
+        toWarm.push(queue[idx]);
+      }
+    }
+    prefetchTrackArtwork(toWarm);
+  }, [queue, currentIndex]);
 
   const currentTrack =
     currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
@@ -525,18 +562,64 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [rescanLibrary]);
 
+  const scheduleChunkedQueueFill = useCallback(
+    (playlist: AudioPlaylist, finalQueue: Track[], centerIndex: number, gen: number) => {
+      let beforeCursor = 0;
+      let afterCursor = centerIndex + 1;
+      const CHUNK_SIZE = 25;
+
+      const step = () => {
+        if (
+          !isMountedRef.current ||
+          queueSyncGenerationRef.current !== gen ||
+          playlistRef.current !== playlist
+        ) {
+          return;
+        }
+        let ops = 0;
+        while (beforeCursor < centerIndex && ops < CHUNK_SIZE) {
+          playlist.insert({ uri: finalQueue[beforeCursor].uri }, beforeCursor);
+          beforeCursor += 1;
+          ops += 1;
+        }
+        while (afterCursor < finalQueue.length && ops < CHUNK_SIZE) {
+          playlist.add({ uri: finalQueue[afterCursor].uri });
+          afterCursor += 1;
+          ops += 1;
+        }
+        if (beforeCursor < centerIndex || afterCursor < finalQueue.length) {
+          setTimeout(step, 0);
+        } else {
+          nativeQueueSyncedRef.current = true;
+          isReorderingQueueRef.current = false;
+        }
+      };
+
+      requestAnimationFrame(() => {
+        if (
+          !isMountedRef.current ||
+          queueSyncGenerationRef.current !== gen ||
+          playlistRef.current !== playlist
+        ) {
+          return;
+        }
+        setTimeout(step, 260);
+      });
+    },
+    [],
+  );
+
   const startQueueAt = useCallback(
     (finalQueue: Track[], index: number) => {
       const playlist = playlistRef.current;
       const track = finalQueue[index];
       if (!playlist || !track) return;
 
-      const queueChanged = !isSameQueue(queueRef.current, finalQueue);
+      const gen = ++queueSyncGenerationRef.current;
+      const queueChanged =
+        !nativeQueueSyncedRef.current || !isSameQueue(queueRef.current, finalQueue);
+
       if (queueChanged) {
-        playlist.clear();
-        for (const item of finalQueue) {
-          playlist.add({ uri: item.uri });
-        }
         queueRef.current = finalQueue;
         setQueue(finalQueue);
       }
@@ -546,8 +629,30 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setCurrentIndex(index);
       setCurrentTime(0);
       setDuration(track.duration);
-      playlist.skipTo(index);
-      playlist.play();
+
+      if (!queueChanged) {
+        playlist.skipTo(index);
+        playlist.play();
+      } else if (finalQueue.length <= 15) {
+        isReorderingQueueRef.current = true;
+        nativeQueueSyncedRef.current = true;
+        playlist.clear();
+        for (const item of finalQueue) {
+          playlist.add({ uri: item.uri });
+        }
+        playlist.skipTo(index);
+        playlist.play();
+        isReorderingQueueRef.current = false;
+      } else {
+        isReorderingQueueRef.current = true;
+        nativeQueueSyncedRef.current = false;
+        playlist.clear();
+        playlist.add({ uri: track.uri });
+        playlist.skipTo(0);
+        playlist.play();
+        scheduleChunkedQueueFill(playlist, finalQueue, index, gen);
+      }
+
       void applyEqualizerToPlaylist(
         playlist,
         equalizerRef.current.enabled,
@@ -556,47 +661,86 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       syncLockScreenForTrack(playlist, track);
       recordRecent(track.id);
     },
-    [recordRecent, syncLockScreenForTrack],
+    [recordRecent, scheduleChunkedQueueFill, syncLockScreenForTrack],
   );
 
-  const replaceQueueKeepingCurrent = useCallback(
-    (targetQueue: Track[], targetIndex: number) => {
+  const scheduleNativeQueueSyncKeepingCurrent = useCallback(
+    (targetQueue: Track[], targetIndex: number, gen: number) => {
       const playlist = playlistRef.current;
-      const curQueue = queueRef.current;
-      const curIdx = currentIndexRef.current;
-      if (
-        !playlist ||
-        curQueue.length <= 1 ||
-        curIdx < 0 ||
-        curIdx >= curQueue.length ||
-        targetIndex < 0 ||
-        targetIndex >= targetQueue.length
-      ) {
+      if (!playlist || targetIndex < 0 || targetIndex >= targetQueue.length) {
         return;
       }
 
       isReorderingQueueRef.current = true;
-      try {
-        for (let i = curQueue.length - 1; i > curIdx; i -= 1) {
-          playlist.remove(i);
+      nativeQueueSyncedRef.current = false;
+
+      let phase: 'trim' | 'fill' = 'trim';
+      let beforeCursor = 0;
+      let afterCursor = targetIndex + 1;
+      const CHUNK_SIZE = 25;
+
+      const step = () => {
+        if (
+          !isMountedRef.current ||
+          queueSyncGenerationRef.current !== gen ||
+          playlistRef.current !== playlist
+        ) {
+          return;
         }
-        for (let i = curIdx - 1; i >= 0; i -= 1) {
-          playlist.remove(i);
+
+        let ops = 0;
+        if (phase === 'trim') {
+          while (playlist.currentIndex > 0 && ops < CHUNK_SIZE) {
+            playlist.remove(0);
+            ops += 1;
+          }
+          while (playlist.trackCount > 1 && ops < CHUNK_SIZE) {
+            playlist.remove(playlist.trackCount - 1);
+            ops += 1;
+          }
+          if (playlist.trackCount === 0) {
+            playlist.add({ uri: targetQueue[targetIndex].uri });
+          }
+          if (playlist.currentIndex === 0 && playlist.trackCount === 1) {
+            phase = 'fill';
+          }
         }
-        for (let i = 0; i < targetIndex; i += 1) {
-          playlist.insert({ uri: targetQueue[i].uri }, i);
+
+        if (phase === 'fill') {
+          while (beforeCursor < targetIndex && ops < CHUNK_SIZE) {
+            playlist.insert({ uri: targetQueue[beforeCursor].uri }, beforeCursor);
+            beforeCursor += 1;
+            ops += 1;
+          }
+          while (afterCursor < targetQueue.length && ops < CHUNK_SIZE) {
+            playlist.add({ uri: targetQueue[afterCursor].uri });
+            afterCursor += 1;
+            ops += 1;
+          }
         }
-        for (let i = targetIndex + 1; i < targetQueue.length; i += 1) {
-          playlist.add({ uri: targetQueue[i].uri });
+
+        if (
+          phase === 'trim' ||
+          beforeCursor < targetIndex ||
+          afterCursor < targetQueue.length
+        ) {
+          setTimeout(step, 0);
+        } else {
+          nativeQueueSyncedRef.current = true;
+          isReorderingQueueRef.current = false;
         }
-        queueRef.current = targetQueue;
-        currentIndexRef.current = targetIndex;
-        currentTrackIdRef.current = targetQueue[targetIndex].id;
-        setQueue(targetQueue);
-        setCurrentIndex(targetIndex);
-      } finally {
-        isReorderingQueueRef.current = false;
-      }
+      };
+
+      requestAnimationFrame(() => {
+        if (
+          !isMountedRef.current ||
+          queueSyncGenerationRef.current !== gen ||
+          playlistRef.current !== playlist
+        ) {
+          return;
+        }
+        setTimeout(step, 0);
+      });
     },
     [],
   );
@@ -669,7 +813,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       nextQueue.splice(insertAt, 0, track);
       queueRef.current = nextQueue;
       setQueue(nextQueue);
-      playlist.insert({ uri: track.uri }, insertAt);
+
+      if (nativeQueueSyncedRef.current) {
+        playlist.insert({ uri: track.uri }, insertAt);
+      } else {
+        const gen = ++queueSyncGenerationRef.current;
+        scheduleNativeQueueSyncKeepingCurrent(nextQueue, curIdx, gen);
+      }
 
       if (originalQueueRef.current.length > 0) {
         const origCurIdx = originalQueueRef.current.findIndex(
@@ -682,7 +832,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         originalQueueRef.current = nextOrig;
       }
     },
-    [currentTrack, playTrack],
+    [currentTrack, playTrack, scheduleNativeQueueSyncKeepingCurrent],
   );
 
   const togglePlayPause = useCallback(() => {
@@ -694,6 +844,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       playlist.play();
     }
   }, [currentTrack, isPlaying]);
+
+  const commitOptimisticTrackIndex = useCallback(
+    (playlist: AudioPlaylist, activeQueue: Track[], targetIdx: number) => {
+      const targetTrack = activeQueue[targetIdx];
+      if (!targetTrack) return;
+      currentIndexRef.current = targetIdx;
+      currentTrackIdRef.current = targetTrack.id;
+      setCurrentIndex(targetIdx);
+      setCurrentTime(0);
+      setDuration(targetTrack.duration);
+      syncLockScreenForTrack(playlist, targetTrack);
+      recordRecent(targetTrack.id);
+    },
+    [recordRecent, syncLockScreenForTrack],
+  );
 
   const playNext = useCallback(() => {
     const playlist = playlistRef.current;
@@ -713,43 +878,62 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         startQueueAt(freshQueue, 0);
         return;
       }
+      if (!nativeQueueSyncedRef.current) {
+        startQueueAt(activeQueue, 0);
+        return;
+      }
+      commitOptimisticTrackIndex(playlist, activeQueue, 0);
       playlist.skipTo(0);
       playlist.play();
       return;
     }
 
+    if (!nativeQueueSyncedRef.current) {
+      startQueueAt(activeQueue, nextIdx);
+      return;
+    }
+
+    commitOptimisticTrackIndex(playlist, activeQueue, nextIdx);
     if (repeatModeRef.current === 'one') {
       playlist.skipTo(nextIdx);
     } else {
       playlist.next();
     }
     playlist.play();
-  }, [startQueueAt]);
+  }, [commitOptimisticTrackIndex, startQueueAt]);
 
-  const playPrevious = useCallback(() => {
-    const playlist = playlistRef.current;
-    const activeQueue = queueRef.current;
-    if (!playlist || activeQueue.length === 0) return;
+  const playPrevious = useCallback(
+    (forcePrevious = false) => {
+      const playlist = playlistRef.current;
+      const activeQueue = queueRef.current;
+      if (!playlist || activeQueue.length === 0) return;
 
-    if (currentTimeRef.current > 3) {
-      playlist.seekTo(0);
-      return;
-    }
+      if (!forcePrevious && currentTimeRef.current > 3) {
+        setCurrentTime(0);
+        void playlist.seekTo(0);
+        return;
+      }
 
-    const prevIdx = currentIndexRef.current - 1;
-    if (prevIdx < 0) {
-      playlist.skipTo(activeQueue.length - 1);
+      const prevIdx = currentIndexRef.current - 1;
+      const targetIdx = prevIdx < 0 ? activeQueue.length - 1 : prevIdx;
+
+      if (!nativeQueueSyncedRef.current) {
+        startQueueAt(activeQueue, targetIdx);
+        return;
+      }
+
+      commitOptimisticTrackIndex(playlist, activeQueue, targetIdx);
+      if (prevIdx < 0 || repeatModeRef.current === 'one') {
+        playlist.skipTo(targetIdx);
+      } else {
+        playlist.previous();
+      }
       playlist.play();
-      return;
-    }
+    },
+    [commitOptimisticTrackIndex, startQueueAt],
+  );
 
-    if (repeatModeRef.current === 'one') {
-      playlist.skipTo(prevIdx);
-    } else {
-      playlist.previous();
-    }
-    playlist.play();
-  }, []);
+  const getCurrentTime = useCallback(() => currentTimeRef.current, []);
 
   const seekTo = useCallback(async (seconds: number) => {
     const playlist = playlistRef.current;
@@ -760,6 +944,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const dismissPlayer = useCallback(() => {
     const playlist = playlistRef.current;
+    queueSyncGenerationRef.current += 1;
+    nativeQueueSyncedRef.current = true;
+    isReorderingQueueRef.current = false;
     lockScreenActiveRef.current = false;
     releaseEqualizer();
     try {
@@ -791,21 +978,44 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const activeTrack = curIdx >= 0 && curIdx < curQueue.length ? curQueue[curIdx] : null;
     if (!activeTrack || curQueue.length <= 1) return;
 
+    const gen = ++queueSyncGenerationRef.current;
+
     if (next) {
       if (originalQueueRef.current.length === 0) {
         originalQueueRef.current = curQueue;
       }
       const shuffled = buildShuffledQueueKeepingCurrent(originalQueueRef.current, activeTrack);
-      replaceQueueKeepingCurrent(shuffled, 0);
+      queueRef.current = shuffled;
+      currentIndexRef.current = 0;
+      currentTrackIdRef.current = activeTrack.id;
+      setQueue(shuffled);
+      setCurrentIndex(0);
+      scheduleNativeQueueSyncKeepingCurrent(shuffled, 0, gen);
     } else {
       const restored =
         originalQueueRef.current.length > 0 ? originalQueueRef.current : curQueue;
       const targetIndex = restored.findIndex((t) => t.id === activeTrack.id);
       if (targetIndex !== -1) {
-        replaceQueueKeepingCurrent(restored, targetIndex);
+        queueRef.current = restored;
+        currentIndexRef.current = targetIndex;
+        currentTrackIdRef.current = activeTrack.id;
+        setQueue(restored);
+        setCurrentIndex(targetIndex);
+        scheduleNativeQueueSyncKeepingCurrent(restored, targetIndex, gen);
       }
     }
-  }, [replaceQueueKeepingCurrent]);
+  }, [scheduleNativeQueueSyncKeepingCurrent]);
+
+  const requestFindInList = useCallback((trackId: string) => {
+    setFindInListTarget((prev) => ({
+      trackId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
+
+  const clearFindInList = useCallback(() => {
+    setFindInListTarget(null);
+  }, []);
 
   const cycleRepeatMode = useCallback(() => {
     setRepeatMode((prev) => {
@@ -932,6 +1142,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [recentIds, trackMap],
   );
 
+  const progressValue = useMemo<PlaybackProgressContextValue>(
+    () => ({
+      isBuffering,
+      currentTime,
+      duration,
+    }),
+    [isBuffering, currentTime, duration],
+  );
+
   const value = useMemo<PlayerContextValue>(
     () => ({
       themeId,
@@ -953,11 +1172,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       currentIndex,
       currentTrack,
       isPlaying,
-      isBuffering,
-      currentTime,
-      duration,
       shuffle,
       repeatMode,
+      getCurrentTime,
       playTrack,
       playShuffled,
       playNextInQueue,
@@ -968,6 +1185,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       dismissPlayer,
       toggleShuffle,
       cycleRepeatMode,
+      findInListTarget,
+      requestFindInList,
+      clearFindInList,
       favoriteIds,
       favoriteTracks,
       recentTracks,
@@ -1001,11 +1221,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       currentIndex,
       currentTrack,
       isPlaying,
-      isBuffering,
-      currentTime,
-      duration,
       shuffle,
       repeatMode,
+      getCurrentTime,
       playTrack,
       playShuffled,
       playNextInQueue,
@@ -1016,6 +1234,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       dismissPlayer,
       toggleShuffle,
       cycleRepeatMode,
+      findInListTarget,
+      requestFindInList,
+      clearFindInList,
       favoriteIds,
       favoriteTracks,
       recentTracks,
@@ -1031,13 +1252,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+  return (
+    <PlayerContext.Provider value={value}>
+      <PlaybackProgressContext.Provider value={progressValue}>
+        {children}
+      </PlaybackProgressContext.Provider>
+    </PlayerContext.Provider>
+  );
 }
 
 export function usePlayer(): PlayerContextValue {
   const ctx = useContext(PlayerContext);
   if (!ctx) {
     throw new Error('usePlayer must be used within a PlayerProvider');
+  }
+  return ctx;
+}
+
+export function usePlaybackProgress(): PlaybackProgressContextValue {
+  const ctx = useContext(PlaybackProgressContext);
+  if (!ctx) {
+    throw new Error('usePlaybackProgress must be used within a PlayerProvider');
   }
   return ctx;
 }

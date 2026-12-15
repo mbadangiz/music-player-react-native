@@ -41,8 +41,9 @@ function AppShell() {
         <Stack.Screen
           name="player"
           options={{
-            presentation: 'modal',
-            animation: 'slide_from_bottom',
+            presentation: 'containedTransparentModal',
+            animation: 'none',
+            contentStyle: { backgroundColor: 'transparent' },
           }}
         />
         <Stack.Screen

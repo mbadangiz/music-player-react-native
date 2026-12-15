@@ -1,4 +1,5 @@
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import { Image } from 'expo-image';
 
 const MAX_READ_BYTES = 1536 * 1024; // 1.5 MB cap for header/tag parsing
 const artworkMemoryCache = new Map<string, string | null>();
@@ -235,6 +236,14 @@ async function extractAndCacheArtwork(trackId: string, uri: string): Promise<str
 }
 
 /**
+ * Synchronously returns cached artwork URI if already resolved in memory,
+ * or `undefined` if extraction has not completed yet.
+ */
+export function getCachedTrackArtworkUri(trackId: string): string | null | undefined {
+  return artworkMemoryCache.get(trackId);
+}
+
+/**
  * Extracts and caches embedded album artwork for an offline audio file.
  * Returns a cached file:// URI or null if no embedded cover is present.
  */
@@ -256,4 +265,28 @@ export function getTrackArtworkUri(trackId: string, uri: string): Promise<string
 
   inflightExtractions.set(trackId, promise);
   return promise;
+}
+
+/**
+ * Pre-extracts artwork and warms expo-image's memory/disk cache for upcoming tracks.
+ */
+export function prefetchTrackArtwork(
+  tracksToWarm: readonly { id: string; uri: string }[],
+): void {
+  for (const item of tracksToWarm) {
+    if (!item?.id || !item?.uri) continue;
+    const cached = artworkMemoryCache.get(item.id);
+    if (cached) {
+      Image.prefetch(cached, 'memory-disk').catch(() => {});
+      continue;
+    }
+    if (artworkMemoryCache.has(item.id)) {
+      continue;
+    }
+    void getTrackArtworkUri(item.id, item.uri).then((uri) => {
+      if (uri) {
+        Image.prefetch(uri, 'memory-disk').catch(() => {});
+      }
+    });
+  }
 }
