@@ -1,30 +1,32 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { COLORS, SPACING } from '../constants/theme';
+import { COLORS } from '../constants/theme';
 import { PlayerProvider, usePlayer } from '../context/PlayerContext';
 
 SplashScreen.preventAutoHideAsync().catch(() => {
   // Ignore if splash screen is already hidden or unavailable
 });
 
+SplashScreen.setOptions({
+  duration: 250,
+  fade: true,
+});
+
 function AppShell() {
   const { isReady, themeColors } = usePlayer();
-  const [minDelayDone, setMinDelayDone] = useState(false);
 
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => {
-      // Ignore
-    });
-    const timer = setTimeout(() => setMinDelayDone(true), 550);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const showLoader = !isReady || !minDelayDone;
+    if (isReady) {
+      SplashScreen.hideAsync().catch(() => {
+        // Ignore
+      });
+    }
+  }, [isReady]);
 
   return (
     <View style={[styles.root, { backgroundColor: themeColors.background }]}>
@@ -57,19 +59,12 @@ function AppShell() {
         />
       </Stack>
 
-      {showLoader ? (
-        <View style={styles.loaderOverlay}>
+      {Platform.OS === 'web' && !isReady ? (
+        <View style={styles.webSplashFallback}>
           <Image
             source={require('../../assets/splash-icon.png')}
-            style={styles.loaderLogo}
+            style={styles.webSplashLogo}
             contentFit="contain"
-          />
-          <Text style={styles.loaderTitle}>MUSICA</Text>
-          <Text style={styles.loaderSub}>Offline Audio Player</Text>
-          <ActivityIndicator
-            size="small"
-            color={COLORS.primaryLight}
-            style={styles.spinner}
           />
         </View>
       ) : null}
@@ -92,35 +87,19 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-  loaderOverlay: {
+  webSplashFallback: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#070B14',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 100,
-    gap: SPACING.sm,
   },
-  loaderLogo: {
-    width: 112,
-    height: 112,
-    marginBottom: SPACING.xs,
-  },
-  loaderTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 28,
-    fontWeight: '900',
-    letterSpacing: 4,
-  },
-  loaderSub: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    letterSpacing: 0.6,
-  },
-  spinner: {
-    marginTop: SPACING.md,
+  webSplashLogo: {
+    width: 180,
+    height: 180,
   },
 });
