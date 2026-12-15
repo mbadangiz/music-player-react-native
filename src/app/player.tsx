@@ -1,7 +1,9 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  Animated,
   BackHandler,
   FlatList,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -46,8 +48,78 @@ export default function PlayerScreen() {
 
   const [showQueue, setShowQueue] = useState(false);
   const [isSeeking, setIsSeeking] = useState(false);
+  const [isSliderTouched, setIsSliderTouched] = useState(false);
   const [seekPreview, setSeekPreview] = useState(0);
   const [modalTrack, setModalTrack] = useState<Track | null>(null);
+
+  const [swipeX] = useState(() => new Animated.Value(0));
+
+  const artworkOpacity = useMemo(
+    () =>
+      swipeX.interpolate({
+        inputRange: [-140, 0, 140],
+        outputRange: [0.45, 1, 0.45],
+        extrapolate: 'clamp',
+      }),
+    [swipeX],
+  );
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, g) => {
+          if (showQueue || isSliderTouched || isSeeking) {
+            return false;
+          }
+          return Math.abs(g.dx) > 16 && Math.abs(g.dx) > Math.abs(g.dy) * 1.25;
+        },
+        onPanResponderTerminationRequest: () => false,
+        onPanResponderMove: (_, g) => {
+          const clamped = Math.max(-140, Math.min(140, g.dx * 0.65));
+          swipeX.setValue(clamped);
+        },
+        onPanResponderRelease: (_, g) => {
+          const isSwipeLeft = g.dx < -55 || g.vx < -0.45;
+          const isSwipeRight = g.dx > 55 || g.vx > 0.45;
+
+          if (isSwipeLeft || isSwipeRight) {
+            const exitOffset = isSwipeLeft ? -140 : 140;
+            const enterOffset = isSwipeLeft ? 72 : -72;
+            Animated.timing(swipeX, {
+              toValue: exitOffset,
+              duration: 110,
+              useNativeDriver: true,
+            }).start(() => {
+              if (isSwipeLeft) {
+                playNext();
+              } else {
+                playPrevious();
+              }
+              swipeX.setValue(enterOffset);
+              Animated.spring(swipeX, {
+                toValue: 0,
+                useNativeDriver: true,
+                bounciness: 6,
+                speed: 18,
+              }).start();
+            });
+          } else {
+            Animated.spring(swipeX, {
+              toValue: 0,
+              useNativeDriver: true,
+              bounciness: 8,
+            }).start();
+          }
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(swipeX, {
+            toValue: 0,
+            useNativeDriver: true,
+          }).start();
+        },
+      }),
+    [isSeeking, isSliderTouched, playNext, playPrevious, showQueue, swipeX],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -140,62 +212,83 @@ export default function PlayerScreen() {
           />
         </View>
       ) : (
-        <View style={styles.playerBody}>
-          <View style={styles.artworkWrap}>
-            <ArtworkTile
-              seed={`${currentTrack.album}-${currentTrack.artist}`}
-              trackId={currentTrack.id}
-              trackUri={currentTrack.uri}
-              size={artworkSize}
-              borderRadius={RADIUS.lg}
-              isActive
-            />
-          </View>
-
-          <View style={styles.trackMetaRow}>
-            <View style={styles.trackMetaText}>
-              <Text numberOfLines={1} style={styles.title}>
-                {currentTrack.title}
-              </Text>
-              <Text numberOfLines={1} style={styles.artist}>
-                {currentTrack.artist} · {currentTrack.extension}
-              </Text>
+        <View style={styles.playerBody} {...panResponder.panHandlers}>
+          <Animated.View
+            style={[
+              styles.swipeableContent,
+              {
+                opacity: artworkOpacity,
+                transform: [{ translateX: swipeX }],
+              },
+            ]}
+          >
+            <View style={styles.artworkWrap}>
+              <ArtworkTile
+                seed={`${currentTrack.album}-${currentTrack.artist}`}
+                trackId={currentTrack.id}
+                trackUri={currentTrack.uri}
+                size={artworkSize}
+                borderRadius={RADIUS.lg}
+                isActive
+              />
             </View>
 
-            <Pressable
-              onPress={() => toggleFavorite(currentTrack.id)}
-              hitSlop={10}
-              style={styles.metaIconBtn}
-            >
-              <Ionicons
-                name={isFavorite(currentTrack.id) ? 'heart' : 'heart-outline'}
-                size={24}
-                color={
-                  isFavorite(currentTrack.id)
-                    ? COLORS.primaryLight
-                    : COLORS.textSecondary
-                }
-              />
-            </Pressable>
+            <View style={styles.trackMetaRow}>
+              <View style={styles.trackMetaText}>
+                <Text numberOfLines={1} style={styles.title}>
+                  {currentTrack.title}
+                </Text>
+                <Text numberOfLines={1} style={styles.artist}>
+                  {currentTrack.artist} · {currentTrack.extension}
+                </Text>
+              </View>
 
-            <Pressable
-              onPress={() => router.push('/equalizer')}
-              hitSlop={10}
-              style={styles.metaIconBtn}
-            >
-              <Ionicons name="options-outline" size={22} color={COLORS.textSecondary} />
-            </Pressable>
+              <Pressable
+                onPress={() => toggleFavorite(currentTrack.id)}
+                hitSlop={10}
+                style={styles.metaIconBtn}
+              >
+                <Ionicons
+                  name={isFavorite(currentTrack.id) ? 'heart' : 'heart-outline'}
+                  size={24}
+                  color={
+                    isFavorite(currentTrack.id)
+                      ? COLORS.primaryLight
+                      : COLORS.textSecondary
+                  }
+                />
+              </Pressable>
 
-            <Pressable
-              onPress={() => setModalTrack(currentTrack)}
-              hitSlop={10}
-              style={styles.metaIconBtn}
-            >
-              <Ionicons name="add-circle-outline" size={24} color={COLORS.textSecondary} />
-            </Pressable>
-          </View>
+              <Pressable
+                onPress={() => router.push('/equalizer')}
+                hitSlop={10}
+                style={styles.metaIconBtn}
+              >
+                <Ionicons name="options-outline" size={22} color={COLORS.textSecondary} />
+              </Pressable>
 
-          <View style={styles.sliderSection}>
+              <Pressable
+                onPress={() => setModalTrack(currentTrack)}
+                hitSlop={10}
+                style={styles.metaIconBtn}
+              >
+                <Ionicons name="add-circle-outline" size={24} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+          </Animated.View>
+
+          <View
+            style={styles.sliderSection}
+            onTouchStart={() => {
+              setIsSliderTouched(true);
+            }}
+            onTouchEnd={() => {
+              setIsSliderTouched(false);
+            }}
+            onTouchCancel={() => {
+              setIsSliderTouched(false);
+            }}
+          >
             <Slider
               style={styles.slider}
               minimumValue={0}
@@ -204,10 +297,13 @@ export default function PlayerScreen() {
               minimumTrackTintColor={COLORS.primary}
               maximumTrackTintColor={COLORS.border}
               thumbTintColor={COLORS.primaryLight}
-              onSlidingStart={() => setIsSeeking(true)}
+              onSlidingStart={() => {
+                setIsSeeking(true);
+              }}
               onValueChange={(val) => setSeekPreview(val)}
               onSlidingComplete={async (val) => {
                 setIsSeeking(false);
+                setIsSliderTouched(false);
                 await seekTo(val);
               }}
             />
@@ -341,6 +437,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.xl,
     paddingBottom: SPACING.xxl,
+  },
+  swipeableContent: {
+    flex: 1,
+    justifyContent: 'space-between',
   },
   artworkWrap: {
     flex: 1,
