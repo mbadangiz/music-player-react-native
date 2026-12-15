@@ -13,7 +13,6 @@ interface ArtworkTileProps {
   borderRadius?: number;
   iconName?: keyof typeof Ionicons.glyphMap;
   isActive?: boolean;
-  isPlaying?: boolean;
 }
 
 export function ArtworkTile({
@@ -24,7 +23,6 @@ export function ArtworkTile({
   borderRadius = 10,
   iconName = 'musical-notes',
   isActive = false,
-  isPlaying = false,
 }: ArtworkTileProps) {
   const [darkBg, accent] = getArtworkPalette(seed);
   const [resolved, setResolved] = useState<{ id: string; uri: string | null } | null>(null);
@@ -84,18 +82,12 @@ export function ArtworkTile({
             ]}
           />
           <Ionicons
-            name={isActive && isPlaying ? 'volume-high' : iconName}
+            name={iconName}
             size={iconSize}
             color={COLORS.white}
           />
         </>
       )}
-
-      {artworkUri && isActive && isPlaying ? (
-        <View style={styles.playingBadge}>
-          <Ionicons name="volume-high" size={Math.max(12, Math.round(size * 0.24))} color={COLORS.white} />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -110,13 +102,5 @@ const styles = StyleSheet.create({
   innerGlow: {
     position: 'absolute',
     opacity: 0.28,
-  },
-  playingBadge: {
-    position: 'absolute',
-    bottom: 4,
-    right: 4,
-    backgroundColor: 'rgba(7, 11, 20, 0.78)',
-    borderRadius: 999,
-    padding: 3,
   },
 });

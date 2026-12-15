@@ -149,7 +149,6 @@ export default function PlayerScreen() {
               size={artworkSize}
               borderRadius={RADIUS.lg}
               isActive
-              isPlaying={isPlaying}
             />
           </View>
 

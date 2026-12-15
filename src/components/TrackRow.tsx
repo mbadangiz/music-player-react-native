@@ -41,7 +41,6 @@ export function TrackRow({
         size={48}
         borderRadius={RADIUS.sm}
         isActive={isActive}
-        isPlaying={isPlaying}
       />
 
       <View style={styles.info}>

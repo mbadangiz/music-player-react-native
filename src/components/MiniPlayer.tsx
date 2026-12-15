@@ -101,7 +101,6 @@ export function MiniPlayer() {
             size={42}
             borderRadius={RADIUS.sm}
             isActive
-            isPlaying={isPlaying}
           />
 
           <View style={styles.textBlock}>
