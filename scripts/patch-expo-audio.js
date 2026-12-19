@@ -268,14 +268,11 @@ function patchAudioPlaylist() {
     return;
   }
 
-  const content = fs.readFileSync(targetPath, 'utf8').replace(/\r\n/g, '\n');
+  let content = fs.readFileSync(targetPath, 'utf8').replace(/\r\n/g, '\n');
+  let changed = false;
 
-  if (content.includes('emitTrackChanged(0, 1)')) {
-    console.log('[patch-expo-audio] AudioPlaylist.kt already patched.');
-    return;
-  }
-
-  const originalControlsBlock = `  override fun nextTrack() {
+  if (!content.includes('emitTrackChanged(0, 1)')) {
+    const originalControlsBlock = `  override fun nextTrack() {
     next()
   }
 
@@ -283,7 +280,7 @@ function patchAudioPlaylist() {
     previous()
   }`;
 
-  const patchedControlsBlock = `  override fun nextTrack() {
+    const patchedControlsBlock = `  override fun nextTrack() {
     if (trackCount <= 1) {
       emitTrackChanged(0, 1)
     } else {
@@ -299,28 +296,64 @@ function patchAudioPlaylist() {
     }
   }`;
 
-  const originalClearBlock = `  fun clear() {
-    ref.pause()
-    ref.clearMediaItems()
-    sources.clear()`;
-
-  const patchedClearBlock = `  fun clear() {
-    ref.pause()
-    ref.clearMediaItems()
-    sources.clear()
-    previousMediaItemIndex = 0`;
-
-  if (!content.includes(originalControlsBlock) || !content.includes(originalClearBlock)) {
-    console.error('[patch-expo-audio] Unexpected AudioPlaylist.kt structure; patch not applied.');
-    process.exit(1);
+    if (!content.includes(originalControlsBlock)) {
+      console.error('[patch-expo-audio] Unexpected AudioPlaylist.kt controls structure; patch not applied.');
+      process.exit(1);
+    }
+    content = content.replace(originalControlsBlock, patchedControlsBlock);
+    changed = true;
   }
 
-  const updated = content
-    .replace(originalControlsBlock, patchedControlsBlock)
-    .replace(originalClearBlock, patchedClearBlock);
+  if (!content.includes('isClearingMediaItems')) {
+    const originalField = '  private var previousMediaItemIndex = 0';
+    const patchedField = `  private var previousMediaItemIndex = 0
+  private var isClearingMediaItems = false`;
 
-  fs.writeFileSync(targetPath, updated, 'utf8');
-  console.log('[patch-expo-audio] Successfully patched AudioPlaylist.kt.');
+    const originalClearRegex = /  fun clear\(\) \{\n    ref\.pause\(\)\n    ref\.clearMediaItems\(\)\n    sources\.clear\(\)(?:\n    previousMediaItemIndex = 0)?/;
+    const patchedClearBlock = `  fun clear() {
+    isClearingMediaItems = true
+    try {
+      ref.pause()
+      ref.clearMediaItems()
+      sources.clear()
+      previousMediaItemIndex = 0
+      previousPlaybackState = Player.STATE_IDLE
+    } finally {
+      isClearingMediaItems = false
+    }`;
+
+    const originalOnPlayback = `  override fun onPlayerError(error: PlaybackException) {`;
+    const patchedOnPlayback = `  override fun onPlaybackStateUpdated(playbackState: Int, justFinished: Boolean) {
+    // Clearing media items can transition ExoPlayer to STATE_ENDED; never emit
+    // didJustFinish for an empty or actively-clearing playlist.
+    val actuallyFinished = justFinished && !isClearingMediaItems && trackCount > 0
+    super.onPlaybackStateUpdated(playbackState, actuallyFinished)
+  }
+
+  override fun onPlayerError(error: PlaybackException) {`;
+
+    if (
+      !content.includes(originalField) ||
+      !originalClearRegex.test(content) ||
+      !content.includes(originalOnPlayback)
+    ) {
+      console.error('[patch-expo-audio] Unexpected AudioPlaylist.kt clear/state structure; patch not applied.');
+      process.exit(1);
+    }
+
+    content = content
+      .replace(originalField, patchedField)
+      .replace(originalClearRegex, patchedClearBlock)
+      .replace(originalOnPlayback, patchedOnPlayback);
+    changed = true;
+  }
+
+  if (changed) {
+    fs.writeFileSync(targetPath, content, 'utf8');
+    console.log('[patch-expo-audio] Successfully patched AudioPlaylist.kt.');
+  } else {
+    console.log('[patch-expo-audio] AudioPlaylist.kt already patched.');
+  }
 }
 
 patchMetadataInjectingPlayer();

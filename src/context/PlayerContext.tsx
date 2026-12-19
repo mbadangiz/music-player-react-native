@@ -218,6 +218,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const currentTimeRef = useRef(currentTime);
   const isReorderingQueueRef = useRef(false);
   const hasHandledFinishForCurrentRef = useRef(false);
+  const trackStartedAtRef = useRef(0);
+  const trackSawPlaybackRef = useRef(false);
   const playNextRef = useRef<(() => void) | null>(null);
   const playPreviousRef = useRef<((forcePrevious?: boolean) => void) | null>(null);
   const isMountedRef = useRef(true);
@@ -407,11 +409,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         if (status.duration > 0) {
           setDuration(status.duration);
         }
+        if (status.playing || status.currentTime > 0.5) {
+          trackSawPlaybackRef.current = true;
+        }
+        const elapsedMs = Date.now() - trackStartedAtRef.current;
+        const reachedNearEnd =
+          status.duration > 0 && status.currentTime >= Math.max(0.5, status.duration - 2);
         if (
           status.didJustFinish &&
+          status.trackCount > 0 &&
           !isReorderingQueueRef.current &&
           !hasHandledFinishForCurrentRef.current &&
-          repeatModeRef.current !== 'one'
+          repeatModeRef.current !== 'one' &&
+          elapsedMs > 1200 &&
+          (trackSawPlaybackRef.current || reachedNearEnd)
         ) {
           const activeQueue = queueRef.current;
           const idx = currentIndexRef.current;
@@ -589,6 +600,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
 
       hasHandledFinishForCurrentRef.current = false;
+      trackStartedAtRef.current = Date.now();
+      trackSawPlaybackRef.current = false;
       currentIndexRef.current = index;
       currentTrackIdRef.current = track.id;
       setCurrentIndex(index);
@@ -770,6 +783,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const dismissPlayer = useCallback(() => {
     const playlist = playlistRef.current;
     hasHandledFinishForCurrentRef.current = false;
+    trackStartedAtRef.current = 0;
+    trackSawPlaybackRef.current = false;
     isReorderingQueueRef.current = false;
     lockScreenActiveRef.current = false;
     releaseEqualizer();
