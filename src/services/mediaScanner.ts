@@ -12,6 +12,24 @@ import { parseTrackMetadata } from '../utils/formatters';
 const PAGE_SIZE = 200;
 const INFO_BATCH_SIZE = 40;
 const MIN_DURATION_SECONDS = 2;
+const IGNORED_MIDI_PATTERN = /\.midi?(?=$|\s|\(|\)|\[|\])/i;
+
+function isIgnoredAudioFile(filename?: string | null, uri?: string | null): boolean {
+  const candidates = [filename, uri];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    let target = raw.split('?')[0];
+    try {
+      target = decodeURIComponent(target);
+    } catch {
+      // Keep raw string if URI decoding fails
+    }
+    if (IGNORED_MIDI_PATTERN.test(target)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export async function checkAudioPermission(): Promise<PermissionStatus> {
   const result = await getPermissionsAsync(false, ['audio']);
@@ -56,6 +74,7 @@ export async function scanDeviceAudio(): Promise<Track[]> {
 
       for (const info of infos) {
         if (!info || !info.uri) continue;
+        if (isIgnoredAudioFile(info.filename, info.uri)) continue;
         // On Android, expo-media-library's next Query API returns MediaStore.Audio.DURATION in milliseconds.
         const rawDuration = info.duration ?? 0;
         const duration = rawDuration > 0 ? rawDuration / 1000 : 0;
