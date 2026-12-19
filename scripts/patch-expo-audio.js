@@ -1,17 +1,21 @@
 #!/usr/bin/env node
 /**
- * Patches expo-audio's MetadataInjectingPlayer.kt on Android so that
- * MetadataForwardingListener explicitly forwards all Media3 Player.Listener
- * callbacks instead of relying on Kotlin interface delegation (`by listener`),
- * which silently drops Java default methods (such as `onTimelineChanged` and
- * `onMediaItemTransition`) and causes MediaSession `Invalid PlayerInfo update`
- * crashes when AudioPlaylist items are added or changed.
+ * Patches expo-audio on Android:
+ * 1. MetadataInjectingPlayer.kt: explicitly forwards all Media3 Player.Listener
+ *    callbacks instead of relying on Kotlin interface delegation (`by listener`),
+ *    which silently drops Java default methods (such as `onTimelineChanged` and
+ *    `onMediaItemTransition`) and causes MediaSession `Invalid PlayerInfo update`
+ *    crashes when AudioPlaylist items change.
+ * 2. AudioPlaylist.kt: when running in single-item native mode (trackCount <= 1),
+ *    forwards lock-screen Next/Previous button presses to JS via `trackChanged`
+ *    with sentinel indices (1 for next, -1 for previous), and resets
+ *    `previousMediaItemIndex` on `clear()`.
  */
 
 const fs = require('fs');
 const path = require('path');
 
-const targetPath = path.join(
+const audioAndroidBase = path.join(
   __dirname,
   '..',
   'node_modules',
@@ -23,50 +27,51 @@ const targetPath = path.join(
   'expo',
   'modules',
   'audio',
-  'service',
-  'MetadataInjectingPlayer.kt',
 );
 
-if (!fs.existsSync(targetPath)) {
-  console.log('[patch-expo-audio] MetadataInjectingPlayer.kt not found, skipping.');
-  process.exit(0);
-}
+function patchMetadataInjectingPlayer() {
+  const targetPath = path.join(audioAndroidBase, 'service', 'MetadataInjectingPlayer.kt');
 
-const content = fs.readFileSync(targetPath, 'utf8');
+  if (!fs.existsSync(targetPath)) {
+    console.log('[patch-expo-audio] MetadataInjectingPlayer.kt not found, skipping.');
+    return;
+  }
 
-if (content.includes('override fun onTimelineChanged(')) {
-  console.log('[patch-expo-audio] MetadataInjectingPlayer.kt already patched.');
-  process.exit(0);
-}
+  const content = fs.readFileSync(targetPath, 'utf8');
 
-const originalImports = [
-  'import androidx.media3.common.FlagSet',
-  'import androidx.media3.common.ForwardingPlayer',
-  'import androidx.media3.common.MediaMetadata',
-  'import androidx.media3.common.Player',
-  'import androidx.media3.common.util.UnstableApi',
-].join('\n');
+  if (content.includes('override fun onTimelineChanged(')) {
+    console.log('[patch-expo-audio] MetadataInjectingPlayer.kt already patched.');
+    return;
+  }
 
-const patchedImports = [
-  'import androidx.media3.common.AudioAttributes',
-  'import androidx.media3.common.DeviceInfo',
-  'import androidx.media3.common.FlagSet',
-  'import androidx.media3.common.ForwardingPlayer',
-  'import androidx.media3.common.MediaItem',
-  'import androidx.media3.common.MediaMetadata',
-  'import androidx.media3.common.PlaybackException',
-  'import androidx.media3.common.PlaybackParameters',
-  'import androidx.media3.common.Player',
-  'import androidx.media3.common.Timeline',
-  'import androidx.media3.common.TrackSelectionParameters',
-  'import androidx.media3.common.Tracks',
-  'import androidx.media3.common.VideoSize',
-  'import androidx.media3.common.text.Cue',
-  'import androidx.media3.common.text.CueGroup',
-  'import androidx.media3.common.util.UnstableApi',
-].join('\n');
+  const originalImports = [
+    'import androidx.media3.common.FlagSet',
+    'import androidx.media3.common.ForwardingPlayer',
+    'import androidx.media3.common.MediaMetadata',
+    'import androidx.media3.common.Player',
+    'import androidx.media3.common.util.UnstableApi',
+  ].join('\n');
 
-const originalListenerBlock = `  private inner class MetadataForwardingListener(
+  const patchedImports = [
+    'import androidx.media3.common.AudioAttributes',
+    'import androidx.media3.common.DeviceInfo',
+    'import androidx.media3.common.FlagSet',
+    'import androidx.media3.common.ForwardingPlayer',
+    'import androidx.media3.common.MediaItem',
+    'import androidx.media3.common.MediaMetadata',
+    'import androidx.media3.common.PlaybackException',
+    'import androidx.media3.common.PlaybackParameters',
+    'import androidx.media3.common.Player',
+    'import androidx.media3.common.Timeline',
+    'import androidx.media3.common.TrackSelectionParameters',
+    'import androidx.media3.common.Tracks',
+    'import androidx.media3.common.VideoSize',
+    'import androidx.media3.common.text.Cue',
+    'import androidx.media3.common.text.CueGroup',
+    'import androidx.media3.common.util.UnstableApi',
+  ].join('\n');
+
+  const originalListenerBlock = `  private inner class MetadataForwardingListener(
     private val listener: Player.Listener
   ) : Player.Listener by listener {
     override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
@@ -78,7 +83,7 @@ const originalListenerBlock = `  private inner class MetadataForwardingListener(
     }
   }`;
 
-const patchedListenerBlock = `  // Explicitly forward every Player.Listener callback because Kotlin \`by\` delegation
+  const patchedListenerBlock = `  // Explicitly forward every Player.Listener callback because Kotlin \`by\` delegation
   // does not forward Java default interface methods, which drops timeline/transition updates.
   private inner class MetadataForwardingListener(
     private val listener: Player.Listener
@@ -240,16 +245,83 @@ const patchedListenerBlock = `  // Explicitly forward every Player.Listener call
     }
   }`;
 
-const normalized = content.replace(/\r\n/g, '\n');
+  const normalized = content.replace(/\r\n/g, '\n');
 
-if (!normalized.includes(originalImports) || !normalized.includes(originalListenerBlock)) {
-  console.error('[patch-expo-audio] Unexpected MetadataInjectingPlayer.kt structure; patch not applied.');
-  process.exit(1);
+  if (!normalized.includes(originalImports) || !normalized.includes(originalListenerBlock)) {
+    console.error('[patch-expo-audio] Unexpected MetadataInjectingPlayer.kt structure; patch not applied.');
+    process.exit(1);
+  }
+
+  const updated = normalized
+    .replace(originalImports, patchedImports)
+    .replace(originalListenerBlock, patchedListenerBlock);
+
+  fs.writeFileSync(targetPath, updated, 'utf8');
+  console.log('[patch-expo-audio] Successfully patched MetadataInjectingPlayer.kt.');
 }
 
-const updated = normalized
-  .replace(originalImports, patchedImports)
-  .replace(originalListenerBlock, patchedListenerBlock);
+function patchAudioPlaylist() {
+  const targetPath = path.join(audioAndroidBase, 'AudioPlaylist.kt');
 
-fs.writeFileSync(targetPath, updated, 'utf8');
-console.log('[patch-expo-audio] Successfully patched MetadataInjectingPlayer.kt.');
+  if (!fs.existsSync(targetPath)) {
+    console.log('[patch-expo-audio] AudioPlaylist.kt not found, skipping.');
+    return;
+  }
+
+  const content = fs.readFileSync(targetPath, 'utf8').replace(/\r\n/g, '\n');
+
+  if (content.includes('emitTrackChanged(0, 1)')) {
+    console.log('[patch-expo-audio] AudioPlaylist.kt already patched.');
+    return;
+  }
+
+  const originalControlsBlock = `  override fun nextTrack() {
+    next()
+  }
+
+  override fun previousTrack() {
+    previous()
+  }`;
+
+  const patchedControlsBlock = `  override fun nextTrack() {
+    if (trackCount <= 1) {
+      emitTrackChanged(0, 1)
+    } else {
+      next()
+    }
+  }
+
+  override fun previousTrack() {
+    if (trackCount <= 1) {
+      emitTrackChanged(0, -1)
+    } else {
+      previous()
+    }
+  }`;
+
+  const originalClearBlock = `  fun clear() {
+    ref.pause()
+    ref.clearMediaItems()
+    sources.clear()`;
+
+  const patchedClearBlock = `  fun clear() {
+    ref.pause()
+    ref.clearMediaItems()
+    sources.clear()
+    previousMediaItemIndex = 0`;
+
+  if (!content.includes(originalControlsBlock) || !content.includes(originalClearBlock)) {
+    console.error('[patch-expo-audio] Unexpected AudioPlaylist.kt structure; patch not applied.');
+    process.exit(1);
+  }
+
+  const updated = content
+    .replace(originalControlsBlock, patchedControlsBlock)
+    .replace(originalClearBlock, patchedClearBlock);
+
+  fs.writeFileSync(targetPath, updated, 'utf8');
+  console.log('[patch-expo-audio] Successfully patched AudioPlaylist.kt.');
+}
+
+patchMetadataInjectingPlayer();
+patchAudioPlaylist();

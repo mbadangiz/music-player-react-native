@@ -8,10 +8,6 @@
     "scheme": "musica",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#070B14",
-    "androidNavigationBar": {
-      "backgroundColor": "#070B14",
-      "barStyle": "light-content"
-    },
     "ios": {
       "supportsTablet": true
     },
@@ -43,6 +39,12 @@
       "expo-router",
       "expo-status-bar",
       [
+        "expo-navigation-bar",
+        {
+          "style": "light"
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#070B14",
@@ -65,7 +67,9 @@
           "isAccessMediaLocationEnabled": false
         }
       ],
-      "expo-image"
+      "expo-image",
+      "expo-font",
+      "expo-asset"
     ],
     "extra": {
       "router": {
