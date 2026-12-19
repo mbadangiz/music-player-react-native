@@ -88,13 +88,16 @@ export default function CreatePlaylistScreen() {
     >
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
+          <Ionicons name="arrow-back" size={22} color={themeColors.textPrimary} />
         </Pressable>
         <View style={styles.headerTextWrap}>
-          <Text numberOfLines={1} style={styles.headerTitle}>
+          <Text
+            numberOfLines={1}
+            style={[styles.headerTitle, { color: themeColors.textPrimary }]}
+          >
             {isAddMode ? `Add to ${targetPlaylist?.name}` : 'New Playlist'}
           </Text>
-          <Text style={styles.headerSubtitle}>
+          <Text style={[styles.headerSubtitle, { color: themeColors.textSecondary }]}>
             {selectedIds.length} {selectedIds.length === 1 ? 'song' : 'songs'} selected
           </Text>
         </View>
@@ -102,17 +105,20 @@ export default function CreatePlaylistScreen() {
 
       {!isAddMode ? (
         <View style={styles.nameSection}>
-          <Text style={styles.label}>Playlist Name</Text>
+          <Text style={[styles.label, { color: themeColors.textSecondary }]}>
+            Playlist Name
+          </Text>
           <TextInput
             value={name}
             onChangeText={setName}
             placeholder="e.g. Late Night Vibes..."
-            placeholderTextColor={COLORS.textMuted}
+            placeholderTextColor={themeColors.textMuted}
             style={[
               styles.input,
               {
                 backgroundColor: themeColors.surfaceElevated,
                 borderColor: themeColors.border,
+                color: themeColors.textPrimary,
               },
             ]}
             autoFocus
@@ -129,18 +135,18 @@ export default function CreatePlaylistScreen() {
           },
         ]}
       >
-        <Ionicons name="search" size={17} color={COLORS.textMuted} />
+        <Ionicons name="search" size={17} color={themeColors.textMuted} />
         <TextInput
           value={query}
           onChangeText={setQuery}
           placeholder="Filter songs..."
-          placeholderTextColor={COLORS.textMuted}
-          style={styles.searchInput}
+          placeholderTextColor={themeColors.textMuted}
+          style={[styles.searchInput, { color: themeColors.textPrimary }]}
           autoCorrect={false}
         />
         {query.length > 0 ? (
           <Pressable onPress={() => setQuery('')} hitSlop={8}>
-            <Ionicons name="close-circle" size={17} color={COLORS.textMuted} />
+            <Ionicons name="close-circle" size={17} color={themeColors.textMuted} />
           </Pressable>
         ) : null}
       </View>
@@ -151,8 +157,12 @@ export default function CreatePlaylistScreen() {
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Ionicons name="musical-notes-outline" size={36} color={COLORS.textMuted} />
-            <Text style={styles.emptyText}>
+            <Ionicons
+              name="musical-notes-outline"
+              size={36}
+              color={themeColors.textMuted}
+            />
+            <Text style={[styles.emptyText, { color: themeColors.textSecondary }]}>
               {isAddMode
                 ? 'All songs from your library are already in this playlist.'
                 : 'No songs found.'}
@@ -177,17 +187,23 @@ export default function CreatePlaylistScreen() {
                 borderRadius={RADIUS.sm}
               />
               <View style={styles.trackInfo}>
-                <Text numberOfLines={1} style={styles.trackTitle}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.trackTitle, { color: themeColors.textPrimary }]}
+                >
                   {item.title}
                 </Text>
-                <Text numberOfLines={1} style={styles.trackMeta}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.trackMeta, { color: themeColors.textSecondary }]}
+                >
                   {item.artist} · {formatDuration(item.duration)}
                 </Text>
               </View>
               <Ionicons
                 name={checked ? 'checkbox' : 'square-outline'}
                 size={22}
-                color={checked ? themeColors.primaryLight : COLORS.textMuted}
+                color={checked ? themeColors.primaryLight : themeColors.textMuted}
               />
             </Pressable>
           );

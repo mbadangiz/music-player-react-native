@@ -148,10 +148,16 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
 
             <View style={styles.trackHeader}>
               <View style={styles.trackHeaderText}>
-                <Text numberOfLines={1} style={styles.trackTitle}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.trackTitle, { color: themeColors.textPrimary }]}
+                >
                   {track.title}
                 </Text>
-                <Text numberOfLines={1} style={styles.trackMeta}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.trackMeta, { color: themeColors.textSecondary }]}
+                >
                   {track.artist} · {track.extension} · {formatDuration(track.duration)}
                 </Text>
               </View>
@@ -176,12 +182,15 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                   name="list-outline"
                   size={15}
                   color={
-                    activeTab === 'actions' ? themeColors.primaryLight : COLORS.textSecondary
+                    activeTab === 'actions'
+                      ? themeColors.primaryLight
+                      : themeColors.textSecondary
                   }
                 />
                 <Text
                   style={[
                     styles.modePillText,
+                    { color: themeColors.textSecondary },
                     activeTab === 'actions' && { color: themeColors.primaryLight },
                   ]}
                 >
@@ -207,12 +216,15 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                   name="create-outline"
                   size={15}
                   color={
-                    activeTab === 'details' ? themeColors.primaryLight : COLORS.textSecondary
+                    activeTab === 'details'
+                      ? themeColors.primaryLight
+                      : themeColors.textSecondary
                   }
                 />
                 <Text
                   style={[
                     styles.modePillText,
+                    { color: themeColors.textSecondary },
                     activeTab === 'details' && { color: themeColors.primaryLight },
                   ]}
                 >
@@ -242,7 +254,14 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                       size={20}
                       color={themeColors.primaryLight}
                     />
-                    <Text style={styles.quickActionText}>Play Next</Text>
+                    <Text
+                      style={[
+                        styles.quickActionText,
+                        { color: themeColors.textPrimary },
+                      ]}
+                    >
+                      Play Next
+                    </Text>
                   </Pressable>
 
                   <Pressable
@@ -261,28 +280,40 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                       name={isFavorite(track.id) ? 'heart' : 'heart-outline'}
                       size={20}
                       color={
-                        isFavorite(track.id) ? themeColors.primaryLight : COLORS.textPrimary
+                        isFavorite(track.id)
+                          ? themeColors.primaryLight
+                          : themeColors.textPrimary
                       }
                     />
-                    <Text style={styles.quickActionText}>
+                    <Text
+                      style={[
+                        styles.quickActionText,
+                        { color: themeColors.textPrimary },
+                      ]}
+                    >
                       {isFavorite(track.id) ? 'Favorited' : 'Favorite'}
                     </Text>
                   </Pressable>
                 </View>
 
-                <Text style={styles.sectionLabel}>Add to Playlist</Text>
+                <Text
+                  style={[styles.sectionLabel, { color: themeColors.textSecondary }]}
+                >
+                  Add to Playlist
+                </Text>
 
                 <View style={styles.createRow}>
                   <TextInput
                     value={newPlaylistName}
                     onChangeText={setNewPlaylistName}
                     placeholder="New playlist name..."
-                    placeholderTextColor={COLORS.textMuted}
+                    placeholderTextColor={themeColors.textMuted}
                     style={[
                       styles.input,
                       {
                         backgroundColor: themeColors.surfaceElevated,
                         borderColor: themeColors.border,
+                        color: themeColors.textPrimary,
                       },
                     ]}
                     returnKeyType="done"
@@ -305,7 +336,7 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                   keyExtractor={(item) => item.id}
                   style={styles.list}
                   ListEmptyComponent={
-                    <Text style={styles.emptyText}>
+                    <Text style={[styles.emptyText, { color: themeColors.textMuted }]}>
                       No playlists yet. Create one above.
                     </Text>
                   }
@@ -322,24 +353,39 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                         <Ionicons
                           name="musical-notes-outline"
                           size={20}
-                          color={alreadyAdded ? COLORS.accent : COLORS.textSecondary}
+                          color={
+                            alreadyAdded
+                              ? themeColors.accent
+                              : themeColors.textSecondary
+                          }
                         />
                         <View style={styles.playlistInfo}>
-                          <Text numberOfLines={1} style={styles.playlistName}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.playlistName,
+                              { color: themeColors.textPrimary },
+                            ]}
+                          >
                             {item.name}
                           </Text>
-                          <Text style={styles.playlistCount}>
+                          <Text
+                            style={[
+                              styles.playlistCount,
+                              { color: themeColors.textSecondary },
+                            ]}
+                          >
                             {item.trackIds.length}{' '}
                             {item.trackIds.length === 1 ? 'song' : 'songs'}
                           </Text>
                         </View>
                         {alreadyAdded ? (
-                          <Ionicons name="checkmark-circle" size={20} color={COLORS.accent} />
+                          <Ionicons name="checkmark-circle" size={20} color={themeColors.accent} />
                         ) : (
                           <Ionicons
                             name="add-circle-outline"
                             size={20}
-                            color={COLORS.textMuted}
+                            color={themeColors.textMuted}
                           />
                         )}
                       </Pressable>
@@ -349,7 +395,9 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
               </>
             ) : (
               <ScrollView style={styles.detailsScroll} keyboardShouldPersistTaps="handled">
-                <Text style={styles.fieldLabel}>Title</Text>
+                <Text style={[styles.fieldLabel, { color: themeColors.textSecondary }]}>
+                  Title
+                </Text>
                 <TextInput
                   value={editTitle}
                   onChangeText={setEditTitle}
@@ -359,13 +407,16 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                     {
                       backgroundColor: themeColors.surfaceElevated,
                       borderColor: themeColors.border,
+                      color: themeColors.textPrimary,
                     },
                   ]}
                   placeholder="Song title"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={themeColors.textMuted}
                 />
 
-                <Text style={styles.fieldLabel}>Artist</Text>
+                <Text style={[styles.fieldLabel, { color: themeColors.textSecondary }]}>
+                  Artist
+                </Text>
                 <TextInput
                   value={editArtist}
                   onChangeText={setEditArtist}
@@ -375,13 +426,16 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                     {
                       backgroundColor: themeColors.surfaceElevated,
                       borderColor: themeColors.border,
+                      color: themeColors.textPrimary,
                     },
                   ]}
                   placeholder="Artist name"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={themeColors.textMuted}
                 />
 
-                <Text style={styles.fieldLabel}>Album</Text>
+                <Text style={[styles.fieldLabel, { color: themeColors.textSecondary }]}>
+                  Album
+                </Text>
                 <TextInput
                   value={editAlbum}
                   onChangeText={setEditAlbum}
@@ -391,10 +445,11 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
                     {
                       backgroundColor: themeColors.surfaceElevated,
                       borderColor: themeColors.border,
+                      color: themeColors.textPrimary,
                     },
                   ]}
                   placeholder="Album name"
-                  placeholderTextColor={COLORS.textMuted}
+                  placeholderTextColor={themeColors.textMuted}
                 />
 
                 <View
@@ -429,10 +484,14 @@ function AddToPlaylistSheet({ track, onClose }: { track: Track; onClose: () => v
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
+  const { themeColors } = usePlayer();
   return (
     <View style={styles.detailRow}>
-      <Text style={styles.detailLabel}>{label}</Text>
-      <Text numberOfLines={2} style={styles.detailValue}>
+      <Text style={[styles.detailLabel, { color: themeColors.textMuted }]}>{label}</Text>
+      <Text
+        numberOfLines={2}
+        style={[styles.detailValue, { color: themeColors.textSecondary }]}
+      >
         {value}
       </Text>
     </View>

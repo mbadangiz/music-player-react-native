@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {
   AccentId,
+  ContrastLevel,
   EqualizerSettings,
   Playlist,
   RepeatMode,
   SortOption,
   ThemeId,
+  ThemeMode,
   TrackMetadataOverride,
 } from '../types/music';
 
@@ -16,6 +18,8 @@ const KEYS = {
   PREFS: '@pulsemusic/prefs_v1',
   SORT: '@pulsemusic/sort_v1',
   THEME: '@pulsemusic/theme_v1',
+  THEME_MODE: '@pulsemusic/theme_mode_v1',
+  CONTRAST: '@pulsemusic/contrast_v1',
   ACCENT: '@pulsemusic/accent_v1',
   OVERRIDES: '@pulsemusic/overrides_v1',
   EQ: '@pulsemusic/eq_v1',
@@ -73,6 +77,12 @@ export const storage = {
 
   loadTheme: () => readJson<ThemeId>(KEYS.THEME, 'midnight'),
   saveTheme: (theme: ThemeId) => writeJson(KEYS.THEME, theme),
+
+  loadThemeMode: () => readJson<ThemeMode | null>(KEYS.THEME_MODE, null),
+  saveThemeMode: (mode: ThemeMode) => writeJson(KEYS.THEME_MODE, mode),
+
+  loadContrast: () => readJson<ContrastLevel | null>(KEYS.CONTRAST, null),
+  saveContrast: (contrast: ContrastLevel) => writeJson(KEYS.CONTRAST, contrast),
 
   loadAccent: () => readJson<AccentId>(KEYS.ACCENT, 'blue'),
   saveAccent: (accent: AccentId) => writeJson(KEYS.ACCENT, accent),

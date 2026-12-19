@@ -4,7 +4,6 @@ import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MiniPlayer } from '../../components/MiniPlayer';
-import { COLORS } from '../../constants/theme';
 import { usePlayer } from '../../context/PlayerContext';
 
 const BASE_TAB_BAR_HEIGHT = 60;
@@ -24,7 +23,7 @@ export default function TabsLayout() {
             paddingBottom: currentTrack ? 72 : 0,
           },
           tabBarActiveTintColor: themeColors.primaryLight,
-          tabBarInactiveTintColor: COLORS.textMuted,
+          tabBarInactiveTintColor: themeColors.textMuted,
           tabBarStyle: {
             backgroundColor: themeColors.surface,
             borderTopColor: themeColors.border,

@@ -36,6 +36,7 @@ interface PlayerSliderSectionProps {
   primaryColor: string;
   primaryLightColor: string;
   borderColor: string;
+  textSecondaryColor: string;
   onSeekTo: (seconds: number) => Promise<void>;
 }
 
@@ -44,6 +45,7 @@ const PlayerSliderSection = memo(function PlayerSliderSection({
   primaryColor,
   primaryLightColor,
   borderColor,
+  textSecondaryColor,
   onSeekTo,
 }: PlayerSliderSectionProps) {
   const { currentTime, duration } = usePlaybackProgress();
@@ -73,8 +75,12 @@ const PlayerSliderSection = memo(function PlayerSliderSection({
         }}
       />
       <View style={styles.timeRow}>
-        <Text style={styles.timeText}>{formatDuration(sliderValue)}</Text>
-        <Text style={styles.timeText}>{formatDuration(maxDuration)}</Text>
+        <Text style={[styles.timeText, { color: textSecondaryColor }]}>
+          {formatDuration(sliderValue)}
+        </Text>
+        <Text style={[styles.timeText, { color: textSecondaryColor }]}>
+          {formatDuration(maxDuration)}
+        </Text>
       </View>
     </View>
   );
@@ -515,13 +521,18 @@ export default function PlayerScreen() {
         >
           <View style={styles.topBar} {...topBarPanResponder.panHandlers}>
             <Pressable onPress={() => closePlayer()} hitSlop={12} style={styles.topBtn}>
-              <Ionicons name="chevron-down" size={26} color={COLORS.textPrimary} />
+              <Ionicons name="chevron-down" size={26} color={themeColors.textPrimary} />
             </Pressable>
 
             <View style={styles.topCenter}>
-              <View style={styles.dragPill} />
-              <Text style={styles.topLabel}>NOW PLAYING</Text>
-              <Text numberOfLines={1} style={styles.topSub}>
+              <View style={[styles.dragPill, { backgroundColor: themeColors.border }]} />
+              <Text style={[styles.topLabel, { color: themeColors.textMuted }]}>
+                NOW PLAYING
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[styles.topSub, { color: themeColors.textPrimary }]}
+              >
                 {currentTrack.album}
               </Text>
             </View>
@@ -529,12 +540,15 @@ export default function PlayerScreen() {
             <Pressable
               onPress={() => setShowQueue((prev) => !prev)}
               hitSlop={12}
-              style={[styles.topBtn, showQueue && styles.topBtnActive]}
+              style={[
+                styles.topBtn,
+                showQueue && { backgroundColor: themeColors.primaryMuted },
+              ]}
             >
               <Ionicons
                 name="list"
                 size={22}
-                color={showQueue ? themeColors.primaryLight : COLORS.textPrimary}
+                color={showQueue ? themeColors.primaryLight : themeColors.textPrimary}
               />
             </Pressable>
           </View>
@@ -542,7 +556,7 @@ export default function PlayerScreen() {
           {showQueue ? (
             <View style={styles.queueContainer}>
               <View style={styles.queueHeaderRow}>
-                <Text style={styles.queueHeading}>
+                <Text style={[styles.queueHeading, { color: themeColors.textPrimary }]}>
                   Up Next ({queue.length} {queue.length === 1 ? 'track' : 'tracks'})
                 </Text>
                 {currentIndex >= 0 ? (
@@ -703,10 +717,16 @@ export default function PlayerScreen() {
                       },
                     ]}
                   >
-                    <Text numberOfLines={1} style={styles.title}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.title, { color: themeColors.textPrimary }]}
+                    >
                       {currentTrack.title}
                     </Text>
-                    <Text numberOfLines={1} style={styles.artist}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.artist, { color: themeColors.textSecondary }]}
+                    >
                       {currentTrack.artist} · {currentTrack.extension}
                     </Text>
                   </Animated.View>
@@ -723,7 +743,7 @@ export default function PlayerScreen() {
                       color={
                         isFavorite(currentTrack.id)
                           ? themeColors.primaryLight
-                          : COLORS.textSecondary
+                          : themeColors.textSecondary
                       }
                     />
                   </Pressable>
@@ -737,7 +757,7 @@ export default function PlayerScreen() {
                     <Ionicons
                       name="options-outline"
                       size={22}
-                      color={COLORS.textSecondary}
+                      color={themeColors.textSecondary}
                     />
                   </Pressable>
 
@@ -750,7 +770,7 @@ export default function PlayerScreen() {
                     <Ionicons
                       name="add-circle-outline"
                       size={23}
-                      color={COLORS.textSecondary}
+                      color={themeColors.textSecondary}
                     />
                   </Pressable>
 
@@ -763,7 +783,7 @@ export default function PlayerScreen() {
                     <Ionicons
                       name="locate-outline"
                       size={22}
-                      color={COLORS.textSecondary}
+                      color={themeColors.textSecondary}
                     />
                   </Pressable>
                 </View>
@@ -773,6 +793,7 @@ export default function PlayerScreen() {
                   primaryColor={themeColors.primary}
                   primaryLightColor={themeColors.primaryLight}
                   borderColor={themeColors.border}
+                  textSecondaryColor={themeColors.textSecondary}
                   onSeekTo={seekTo}
                 />
 
@@ -789,7 +810,7 @@ export default function PlayerScreen() {
                     <Ionicons
                       name="shuffle"
                       size={22}
-                      color={shuffle ? themeColors.primaryLight : COLORS.textMuted}
+                      color={shuffle ? themeColors.primaryLight : themeColors.textMuted}
                     />
                   </Pressable>
 
@@ -802,7 +823,7 @@ export default function PlayerScreen() {
                     ]}
                     accessibilityLabel="Previous track"
                   >
-                    <Ionicons name="play-skip-back" size={30} color={COLORS.textPrimary} />
+                    <Ionicons name="play-skip-back" size={30} color={themeColors.textPrimary} />
                   </Pressable>
 
                   <Pressable
@@ -837,7 +858,7 @@ export default function PlayerScreen() {
                     <Ionicons
                       name="play-skip-forward"
                       size={30}
-                      color={COLORS.textPrimary}
+                      color={themeColors.textPrimary}
                     />
                   </Pressable>
 
@@ -857,7 +878,7 @@ export default function PlayerScreen() {
                         color={
                           repeatMode !== 'off'
                             ? themeColors.primaryLight
-                            : COLORS.textMuted
+                            : themeColors.textMuted
                         }
                       />
                       {repeatMode === 'one' ? (

@@ -293,20 +293,28 @@ export default function LibraryScreen() {
             style={styles.backBtn}
             hitSlop={10}
           >
-            <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
+            <Ionicons name="arrow-back" size={22} color={themeColors.textPrimary} />
             <View style={styles.headerTextWrap}>
-              <Text numberOfLines={1} style={styles.headerTitle}>
+              <Text
+                numberOfLines={1}
+                style={[styles.headerTitle, { color: themeColors.textPrimary }]}
+              >
                 {selectedGroup.name}
               </Text>
-              <Text numberOfLines={1} style={styles.headerSubtitle}>
+              <Text
+                numberOfLines={1}
+                style={[styles.headerSubtitle, { color: themeColors.textSecondary }]}
+              >
                 {selectedGroup.subtitle}
               </Text>
             </View>
           </Pressable>
         ) : (
           <View style={styles.headerTextWrap}>
-            <Text style={styles.headerTitle}>MUSICA</Text>
-            <Text style={styles.headerSubtitle}>
+            <Text style={[styles.headerTitle, { color: themeColors.textPrimary }]}>
+              MUSICA
+            </Text>
+            <Text style={[styles.headerSubtitle, { color: themeColors.textSecondary }]}>
               {tracks.length} offline {tracks.length === 1 ? 'track' : 'tracks'}
             </Text>
           </View>
@@ -335,7 +343,7 @@ export default function LibraryScreen() {
             <Ionicons
               name="refresh"
               size={19}
-              color={isScanning ? themeColors.primaryLight : COLORS.textSecondary}
+              color={isScanning ? themeColors.primaryLight : themeColors.textSecondary}
             />
           </Pressable>
         </View>
@@ -352,18 +360,18 @@ export default function LibraryScreen() {
               },
             ]}
           >
-            <Ionicons name="search" size={17} color={COLORS.textMuted} />
+            <Ionicons name="search" size={17} color={themeColors.textMuted} />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder="Search songs, artists, albums, folders..."
-              placeholderTextColor={COLORS.textMuted}
-              style={styles.searchInput}
+              placeholderTextColor={themeColors.textMuted}
+              style={[styles.searchInput, { color: themeColors.textPrimary }]}
               autoCorrect={false}
             />
             {searchQuery.length > 0 ? (
               <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={17} color={COLORS.textMuted} />
+                <Ionicons name="close-circle" size={17} color={themeColors.textMuted} />
               </Pressable>
             ) : null}
           </View>
@@ -388,7 +396,7 @@ export default function LibraryScreen() {
                   <Text
                     style={[
                       styles.tabLabel,
-                      selected && styles.tabLabelActive,
+                      { color: selected ? COLORS.white : themeColors.textSecondary },
                     ]}
                   >
                     {tab.label}
@@ -472,16 +480,18 @@ export default function LibraryScreen() {
                 onPress={() => setSortModalVisible(true)}
                 style={styles.sortStrip}
               >
-                <Ionicons name="funnel-outline" size={13} color={COLORS.textSecondary} />
-                <Text style={styles.sortStripText}>Sorted by {currentSortLabel}</Text>
-                <Ionicons name="chevron-down" size={14} color={COLORS.textMuted} />
+                <Ionicons name="funnel-outline" size={13} color={themeColors.textSecondary} />
+                <Text style={[styles.sortStripText, { color: themeColors.textSecondary }]}>
+                  Sorted by {currentSortLabel}
+                </Text>
+                <Ionicons name="chevron-down" size={14} color={themeColors.textMuted} />
               </Pressable>
             </View>
           }
           ListEmptyComponent={
             <View style={styles.emptySearch}>
-              <Ionicons name="search-outline" size={34} color={COLORS.textMuted} />
-              <Text style={styles.emptySearchText}>
+              <Ionicons name="search-outline" size={34} color={themeColors.textMuted} />
+              <Text style={[styles.emptySearchText, { color: themeColors.textSecondary }]}>
                 No tracks matching &quot;{searchQuery}&quot;
               </Text>
             </View>
@@ -535,17 +545,23 @@ export default function LibraryScreen() {
                 }
               />
               <View style={styles.groupInfo}>
-                <Text numberOfLines={1} style={styles.groupName}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.groupName, { color: themeColors.textPrimary }]}
+                >
                   {item.name}
                 </Text>
-                <Text numberOfLines={1} style={styles.groupSubtitle}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.groupSubtitle, { color: themeColors.textSecondary }]}
+                >
                   {item.subtitle}
                 </Text>
               </View>
               <Ionicons
                 name="chevron-forward"
                 size={18}
-                color={COLORS.textMuted}
+                color={themeColors.textMuted}
               />
             </Pressable>
           )}
@@ -582,7 +598,9 @@ export default function LibraryScreen() {
                 <View style={[styles.sortHandle, { backgroundColor: themeColors.border }]} />
               </Pressable>
 
-              <Text style={styles.sortSheetTitle}>Sort Tracks By</Text>
+              <Text style={[styles.sortSheetTitle, { color: themeColors.textPrimary }]}>
+                Sort Tracks By
+              </Text>
 
               {SORT_OPTIONS.map((option) => {
                 const active = sortBy === option.key;
@@ -598,11 +616,12 @@ export default function LibraryScreen() {
                     <Ionicons
                       name={option.icon}
                       size={18}
-                      color={active ? themeColors.primaryLight : COLORS.textSecondary}
+                      color={active ? themeColors.primaryLight : themeColors.textSecondary}
                     />
                     <Text
                       style={[
                         styles.sortOptionLabel,
+                        { color: themeColors.textSecondary },
                         active && { color: themeColors.primaryLight, fontWeight: '700' },
                       ]}
                     >

@@ -15,22 +15,28 @@ import { router, useFocusEffect } from 'expo-router';
 import {
   ACCENT_PRESETS,
   COLORS,
+  CONTRAST_OPTIONS,
+  getAccentTintedPalette,
   RADIUS,
   SPACING,
-  THEME_PRESETS,
 } from '../../constants/theme';
 import { usePlayer } from '../../context/PlayerContext';
-import type { AccentId, ThemeId } from '../../types/music';
+import type { AccentId, ThemeMode } from '../../types/music';
 
-const THEME_IDS: ThemeId[] = ['midnight', 'obsidian', 'slate'];
+const THEME_MODES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { id: 'dark', label: 'Dark', icon: 'moon' },
+  { id: 'light', label: 'Light', icon: 'sunny' },
+];
 const ACCENT_IDS: AccentId[] = ['blue', 'cyan', 'indigo', 'emerald', 'rose'];
 
 export default function SettingsScreen() {
   const {
-    themeId,
+    themeMode,
+    contrastLevel,
     accentId,
     themeColors,
-    setThemeId,
+    setThemeMode,
+    setContrastLevel,
     setAccentId,
     equalizer,
     tracks,
@@ -61,8 +67,12 @@ export default function SettingsScreen() {
       edges={['top']}
     >
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Settings</Text>
-        <Text style={styles.headerSubtitle}>Preferences, Theme & Audio</Text>
+        <Text style={[styles.headerTitle, { color: themeColors.textPrimary }]}>
+          Settings
+        </Text>
+        <Text style={[styles.headerSubtitle, { color: themeColors.textSecondary }]}>
+          Preferences, Theme & Audio
+        </Text>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -81,8 +91,10 @@ export default function SettingsScreen() {
             contentFit="contain"
           />
           <View style={styles.brandInfo}>
-            <Text style={styles.brandTitle}>MUSICA</Text>
-            <Text style={styles.brandMeta}>
+            <Text style={[styles.brandTitle, { color: themeColors.textPrimary }]}>
+              MUSICA
+            </Text>
+            <Text style={[styles.brandMeta, { color: themeColors.textSecondary }]}>
               {tracks.length} songs · {playlists.length} playlists · {favoriteIds.length} favorites
             </Text>
           </View>
@@ -98,7 +110,9 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        <Text style={styles.sectionLabel}>Audio & Equalizer</Text>
+        <Text style={[styles.sectionLabel, { color: themeColors.textSecondary }]}>
+          Audio & Equalizer
+        </Text>
         <View
           style={[
             styles.card,
@@ -113,12 +127,14 @@ export default function SettingsScreen() {
               <Ionicons name="options-outline" size={18} color={themeColors.primaryLight} />
             </View>
             <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>Equalizer</Text>
-              <Text style={styles.rowSubtitle}>
+              <Text style={[styles.rowTitle, { color: themeColors.textPrimary }]}>
+                Equalizer
+              </Text>
+              <Text style={[styles.rowSubtitle, { color: themeColors.textSecondary }]}>
                 {equalizer.enabled ? `${equalizer.preset} preset active` : '5-band EQ & presets'}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+            <Ionicons name="chevron-forward" size={18} color={themeColors.textMuted} />
           </Pressable>
           <View style={[styles.divider, { backgroundColor: themeColors.border }]} />
           <SettingToggleRow
@@ -131,6 +147,8 @@ export default function SettingsScreen() {
             primaryLight={themeColors.primaryLight}
             primaryMuted={themeColors.primaryMuted}
             borderColor={themeColors.border}
+            textPrimary={themeColors.textPrimary}
+            textSecondary={themeColors.textSecondary}
           />
           <View style={[styles.divider, { backgroundColor: themeColors.border }]} />
           <SettingToggleRow
@@ -143,6 +161,8 @@ export default function SettingsScreen() {
             primaryLight={themeColors.primaryLight}
             primaryMuted={themeColors.primaryMuted}
             borderColor={themeColors.border}
+            textPrimary={themeColors.textPrimary}
+            textSecondary={themeColors.textSecondary}
           />
           <View style={[styles.divider, { backgroundColor: themeColors.border }]} />
           <SettingToggleRow
@@ -155,10 +175,14 @@ export default function SettingsScreen() {
             primaryLight={themeColors.primaryLight}
             primaryMuted={themeColors.primaryMuted}
             borderColor={themeColors.border}
+            textPrimary={themeColors.textPrimary}
+            textSecondary={themeColors.textSecondary}
           />
         </View>
 
-        <Text style={styles.sectionLabel}>Appearance & Colors</Text>
+        <Text style={[styles.sectionLabel, { color: themeColors.textSecondary }]}>
+          Appearance & Colors
+        </Text>
         <View
           style={[
             styles.card,
@@ -166,44 +190,111 @@ export default function SettingsScreen() {
           ]}
         >
           <View style={styles.appearanceBlock}>
-            <Text style={styles.appearanceLabel}>Theme</Text>
-            <View style={styles.themeRow}>
-              {THEME_IDS.map((id) => {
-                const preset = THEME_PRESETS[id];
-                const active = themeId === id;
+            <Text style={[styles.appearanceLabel, { color: themeColors.textSecondary }]}>
+              Appearance Mode
+            </Text>
+            <View
+              style={[
+                styles.modeTrack,
+                {
+                  backgroundColor: themeColors.card,
+                  borderColor: themeColors.border,
+                },
+              ]}
+            >
+              {THEME_MODES.map((mode) => {
+                const active = themeMode === mode.id;
                 return (
                   <Pressable
-                    key={id}
-                    onPress={() => setThemeId(id)}
+                    key={mode.id}
+                    onPress={() => setThemeMode(mode.id)}
                     style={[
-                      styles.themeChip,
-                      {
-                        backgroundColor: preset.surfaceElevated,
-                        borderColor: active ? themeColors.primary : themeColors.border,
+                      styles.modeSegment,
+                      active && {
+                        backgroundColor: themeColors.primary,
                       },
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.themeSwatch,
-                        { backgroundColor: preset.background, borderColor: preset.border },
-                      ]}
+                    <Ionicons
+                      name={mode.icon}
+                      size={16}
+                      color={active ? COLORS.white : themeColors.textSecondary}
                     />
                     <Text
-                      numberOfLines={1}
                       style={[
-                        styles.themeChipText,
-                        active && { color: themeColors.primaryLight, fontWeight: '700' },
+                        styles.modeSegmentText,
+                        { color: active ? COLORS.white : themeColors.textSecondary },
+                        active && { fontWeight: '700' },
                       ]}
                     >
-                      {preset.label}
+                      {mode.label}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
 
-            <Text style={[styles.appearanceLabel, { marginTop: SPACING.md }]}>
+            <Text
+              style={[
+                styles.appearanceLabel,
+                { color: themeColors.textSecondary, marginTop: SPACING.md },
+              ]}
+            >
+              Contrast
+            </Text>
+            <View style={styles.contrastRow}>
+              {CONTRAST_OPTIONS.map((option) => {
+                const preview = getAccentTintedPalette(themeMode, option.id, accentId);
+                const active = contrastLevel === option.id;
+                return (
+                  <Pressable
+                    key={option.id}
+                    onPress={() => setContrastLevel(option.id)}
+                    style={[
+                      styles.contrastChip,
+                      {
+                        backgroundColor: preview.surfaceElevated,
+                        borderColor: active ? themeColors.primary : preview.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.contrastSwatch,
+                        {
+                          backgroundColor: preview.background,
+                          borderColor: preview.border,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.contrastSwatchDot,
+                          { backgroundColor: preview.textPrimary },
+                        ]}
+                      />
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.contrastChipText,
+                        { color: active ? themeColors.primaryLight : preview.textPrimary },
+                        active && { fontWeight: '700' },
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text
+              style={[
+                styles.appearanceLabel,
+                { color: themeColors.textSecondary, marginTop: SPACING.md },
+              ]}
+            >
               Accent Color
             </Text>
             <View style={styles.accentRow}>
@@ -216,7 +307,7 @@ export default function SettingsScreen() {
                     onPress={() => setAccentId(id)}
                     style={[
                       styles.accentDotWrap,
-                      active && { borderColor: COLORS.white },
+                      active && { borderColor: themeColors.textPrimary },
                     ]}
                   >
                     <View style={[styles.accentDot, { backgroundColor: accent.primary }]}>
@@ -231,7 +322,9 @@ export default function SettingsScreen() {
           </View>
         </View>
 
-        <Text style={styles.sectionLabel}>Library & Storage</Text>
+        <Text style={[styles.sectionLabel, { color: themeColors.textSecondary }]}>
+          Library & Storage
+        </Text>
         <View
           style={[
             styles.card,
@@ -248,6 +341,8 @@ export default function SettingsScreen() {
             primaryLight={themeColors.primaryLight}
             primaryMuted={themeColors.primaryMuted}
             borderColor={themeColors.border}
+            textPrimary={themeColors.textPrimary}
+            textSecondary={themeColors.textSecondary}
           />
           <View style={[styles.divider, { backgroundColor: themeColors.border }]} />
           <Pressable
@@ -258,14 +353,14 @@ export default function SettingsScreen() {
               <Ionicons name="refresh" size={18} color={themeColors.primaryLight} />
             </View>
             <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>
+              <Text style={[styles.rowTitle, { color: themeColors.textPrimary }]}>
                 {isScanning ? 'Scanning Device...' : 'Rescan Audio Library'}
               </Text>
-              <Text style={styles.rowSubtitle}>
+              <Text style={[styles.rowSubtitle, { color: themeColors.textSecondary }]}>
                 Refresh offline songs, folders, and metadata
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+            <Ionicons name="chevron-forward" size={18} color={themeColors.textMuted} />
           </Pressable>
         </View>
       </ScrollView>
@@ -283,6 +378,8 @@ interface SettingToggleRowProps {
   primaryLight: string;
   primaryMuted: string;
   borderColor: string;
+  textPrimary: string;
+  textSecondary: string;
 }
 
 function SettingToggleRow({
@@ -295,6 +392,8 @@ function SettingToggleRow({
   primaryLight,
   primaryMuted,
   borderColor,
+  textPrimary,
+  textSecondary,
 }: SettingToggleRowProps) {
   return (
     <View style={styles.actionRow}>
@@ -302,8 +401,8 @@ function SettingToggleRow({
         <Ionicons name={icon} size={18} color={primaryLight} />
       </View>
       <View style={styles.rowText}>
-        <Text style={styles.rowTitle}>{title}</Text>
-        <Text style={styles.rowSubtitle}>{subtitle}</Text>
+        <Text style={[styles.rowTitle, { color: textPrimary }]}>{title}</Text>
+        <Text style={[styles.rowSubtitle, { color: textSecondary }]}>{subtitle}</Text>
       </View>
       <Switch
         value={value}
@@ -430,30 +529,56 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: SPACING.sm,
   },
-  themeRow: {
+  modeTrack: {
     flexDirection: 'row',
-    gap: SPACING.sm,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    padding: 3,
+    gap: 4,
   },
-  themeChip: {
+  modeSegment: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: SPACING.sm + 2,
+    borderRadius: RADIUS.sm,
+  },
+  modeSegmentText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  contrastRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  contrastChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
     paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.sm + 2,
     borderRadius: RADIUS.md,
     borderWidth: 1.5,
   },
-  themeSwatch: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1,
+  contrastSwatch: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  themeChipText: {
-    flex: 1,
-    color: COLORS.textPrimary,
-    fontSize: 11,
+  contrastSwatchDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  contrastChipText: {
+    fontSize: 12,
     fontWeight: '500',
   },
   accentRow: {

@@ -43,8 +43,10 @@ export default function FavoritesScreen() {
       edges={['top']}
     >
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Favorites</Text>
-        <Text style={styles.headerSubtitle}>
+        <Text style={[styles.headerTitle, { color: themeColors.textPrimary }]}>
+          Favorites
+        </Text>
+        <Text style={[styles.headerSubtitle, { color: themeColors.textSecondary }]}>
           {favoriteTracks.length}{' '}
           {favoriteTracks.length === 1 ? 'liked song' : 'liked songs'}
         </Text>
@@ -89,8 +91,8 @@ export default function FavoritesScreen() {
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Ionicons name="heart-outline" size={40} color={COLORS.textMuted} />
-            <Text style={styles.emptyText}>
+            <Ionicons name="heart-outline" size={40} color={themeColors.textMuted} />
+            <Text style={[styles.emptyText, { color: themeColors.textSecondary }]}>
               Tap the heart icon on any song to save it to your Favorites.
             </Text>
           </View>

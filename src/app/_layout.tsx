@@ -30,7 +30,7 @@ function AppShell() {
 
   return (
     <View style={[styles.root, { backgroundColor: themeColors.background }]}>
-      <StatusBar style="light" />
+      <StatusBar style={themeColors.isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           headerShown: false,

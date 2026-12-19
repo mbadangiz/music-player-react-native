@@ -73,11 +73,13 @@ export default function EqualizerScreen() {
     >
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} hitSlop={10} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
+          <Ionicons name="arrow-back" size={22} color={themeColors.textPrimary} />
         </Pressable>
         <View style={styles.headerText}>
-          <Text style={styles.headerTitle}>Equalizer</Text>
-          <Text style={styles.headerSub}>
+          <Text style={[styles.headerTitle, { color: themeColors.textPrimary }]}>
+            Equalizer
+          </Text>
+          <Text style={[styles.headerSub, { color: themeColors.textSecondary }]}>
             {equalizer.enabled ? `${equalizer.preset} · Active` : 'Disabled'}
           </Text>
         </View>
@@ -101,13 +103,15 @@ export default function EqualizerScreen() {
             ]}
           >
             <Ionicons name="information-circle-outline" size={18} color={themeColors.primaryLight} />
-            <Text style={styles.noticeText}>
+            <Text style={[styles.noticeText, { color: themeColors.textSecondary }]}>
               Hardware equalizer effects apply on Android native builds (APK / Dev Client).
             </Text>
           </View>
         ) : null}
 
-        <Text style={styles.sectionLabel}>Presets</Text>
+        <Text style={[styles.sectionLabel, { color: themeColors.textSecondary }]}>
+          Presets
+        </Text>
         <View style={styles.presetsWrap}>
           {Object.keys(PRESETS).map((presetName) => {
             const active = equalizer.preset === presetName && equalizer.enabled;
@@ -128,7 +132,8 @@ export default function EqualizerScreen() {
                 <Text
                   style={[
                     styles.presetText,
-                    active && { color: COLORS.white, fontWeight: '700' },
+                    { color: active ? COLORS.white : themeColors.textSecondary },
+                    active && { fontWeight: '700' },
                   ]}
                 >
                   {presetName}
@@ -138,7 +143,9 @@ export default function EqualizerScreen() {
           })}
         </View>
 
-        <Text style={styles.sectionLabel}>Frequency Bands (-12dB to +12dB)</Text>
+        <Text style={[styles.sectionLabel, { color: themeColors.textSecondary }]}>
+          Frequency Bands (-12dB to +12dB)
+        </Text>
         <View
           style={[
             styles.bandsCard,
@@ -154,11 +161,18 @@ export default function EqualizerScreen() {
             return (
               <View key={label} style={styles.bandRow}>
                 <View style={styles.bandLabelRow}>
-                  <Text style={styles.bandName}>{label}</Text>
+                  <Text style={[styles.bandName, { color: themeColors.textPrimary }]}>
+                    {label}
+                  </Text>
                   <Text
                     style={[
                       styles.bandValue,
-                      { color: val !== 0 ? themeColors.primaryLight : COLORS.textSecondary },
+                      {
+                        color:
+                          val !== 0
+                            ? themeColors.primaryLight
+                            : themeColors.textSecondary,
+                      },
                     ]}
                   >
                     {val > 0 ? `+${val} dB` : `${val} dB`}

@@ -118,10 +118,16 @@ export function MiniPlayer() {
           />
 
           <View style={styles.textBlock}>
-            <Text numberOfLines={1} style={styles.title}>
+            <Text
+              numberOfLines={1}
+              style={[styles.title, { color: themeColors.textPrimary }]}
+            >
               {currentTrack.title}
             </Text>
-            <Text numberOfLines={1} style={styles.artist}>
+            <Text
+              numberOfLines={1}
+              style={[styles.artist, { color: themeColors.textSecondary }]}
+            >
               {currentTrack.artist}
             </Text>
           </View>
@@ -137,7 +143,7 @@ export function MiniPlayer() {
             <Ionicons
               name={isPlaying ? 'pause' : 'play'}
               size={22}
-              color={COLORS.textPrimary}
+              color={themeColors.textPrimary}
             />
           </Pressable>
 
@@ -149,7 +155,7 @@ export function MiniPlayer() {
             hitSlop={10}
             style={styles.controlButton}
           >
-            <Ionicons name="play-skip-forward" size={20} color={COLORS.textSecondary} />
+            <Ionicons name="play-skip-forward" size={20} color={themeColors.textSecondary} />
           </Pressable>
 
           <Pressable
@@ -160,7 +166,7 @@ export function MiniPlayer() {
             hitSlop={10}
             style={styles.controlButton}
           >
-            <Ionicons name="close" size={20} color={COLORS.textMuted} />
+            <Ionicons name="close" size={20} color={themeColors.textMuted} />
           </Pressable>
         </View>
       </Pressable>

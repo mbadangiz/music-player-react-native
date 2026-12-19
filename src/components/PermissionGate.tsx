@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Ionicons } from '@expo/vector-icons';
 import { PermissionStatus } from 'expo-media-library';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { usePlayer } from '../context/PlayerContext';
 
 interface PermissionGateProps {
   permissionStatus: PermissionStatus | null;
@@ -19,12 +20,15 @@ export function PermissionGate({
   onRequestPermission,
   onRescan,
 }: PermissionGateProps) {
+  const { themeColors } = usePlayer();
   if (isScanning) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.title}>Scanning Audio Library...</Text>
-        <Text style={styles.subtitle}>
+        <ActivityIndicator size="large" color={themeColors.primary} />
+        <Text style={[styles.title, { color: themeColors.textPrimary }]}>
+          Scanning Audio Library...
+        </Text>
+        <Text style={[styles.subtitle, { color: themeColors.textSecondary }]}>
           Looking for MP3, FLAC, WAV, M4A, and other offline audio files on your device.
         </Text>
       </View>
@@ -35,19 +39,19 @@ export function PermissionGate({
 
   return (
     <View style={styles.container}>
-      <View style={styles.iconCircle}>
+      <View style={[styles.iconCircle, { backgroundColor: themeColors.primaryMuted }]}>
         <Ionicons
           name={needsPermission ? 'folder-open-outline' : 'musical-notes-outline'}
           size={38}
-          color={COLORS.primaryLight}
+          color={themeColors.primaryLight}
         />
       </View>
 
-      <Text style={styles.title}>
+      <Text style={[styles.title, { color: themeColors.textPrimary }]}>
         {needsPermission ? 'Allow Audio Access' : 'No Offline Music Found'}
       </Text>
 
-      <Text style={styles.subtitle}>
+      <Text style={[styles.subtitle, { color: themeColors.textSecondary }]}>
         {needsPermission
           ? 'MUSICA needs permission to scan and play offline audio files stored on your Android device.'
           : 'No audio files were detected in your device storage. Add MP3, FLAC, or WAV files and tap Rescan.'}
@@ -57,7 +61,11 @@ export function PermissionGate({
 
       <Pressable
         onPress={needsPermission ? onRequestPermission : onRescan}
-        style={({ pressed }) => [styles.button, pressed && { opacity: 0.85 }]}
+        style={({ pressed }) => [
+          styles.button,
+          { backgroundColor: themeColors.primary },
+          pressed && { opacity: 0.85 },
+        ]}
       >
         <Ionicons
           name={needsPermission ? 'shield-checkmark-outline' : 'refresh'}

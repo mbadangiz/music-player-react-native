@@ -14,14 +14,17 @@ import {
   type AudioPlaylist,
   type AudioPlaylistLoopMode,
 } from 'expo-audio';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { PermissionStatus } from 'expo-media-library';
-import { getThemeColors } from '../constants/theme';
+import { deriveModeAndContrast, getThemeColors } from '../constants/theme';
 import type {
   AccentId,
+  ContrastLevel,
   EqualizerSettings,
   Playlist,
   RepeatMode,
   ThemeId,
+  ThemeMode,
   Track,
   TrackMetadataOverride,
 } from '../types/music';
@@ -39,6 +42,8 @@ import {
   applyEqualizerToPlaylist,
   releaseEqualizer,
 } from '../../modules/music-equalizer';
+
+const IS_EXPO_GO = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 const LOCK_SCREEN_OPTIONS: AudioLockScreenOptions = {
   showNextTrack: true,
@@ -98,9 +103,13 @@ function applyOverrides(
 interface PlayerContextValue {
   // Theme & Equalizer
   themeId: ThemeId;
+  themeMode: ThemeMode;
+  contrastLevel: ContrastLevel;
   accentId: AccentId;
   themeColors: ReturnType<typeof getThemeColors>;
   setThemeId: (id: ThemeId) => void;
+  setThemeMode: (mode: ThemeMode) => void;
+  setContrastLevel: (contrast: ContrastLevel) => void;
   setAccentId: (id: AccentId) => void;
   equalizer: EqualizerSettings;
   setEqualizer: (eq: EqualizerSettings) => void;
@@ -167,6 +176,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   // Appearance & EQ
   const [themeId, setThemeIdState] = useState<ThemeId>('midnight');
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('dark');
+  const [contrastLevel, setContrastLevelState] = useState<ContrastLevel>('standard');
   const [accentId, setAccentIdState] = useState<AccentId>('blue');
   const [equalizer, setEqualizerState] = useState<EqualizerSettings>({
     enabled: false,
@@ -207,8 +218,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   );
 
   const themeColors = useMemo(
-    () => getThemeColors(themeId, accentId),
-    [themeId, accentId],
+    () => getThemeColors(themeId, accentId, themeMode, contrastLevel),
+    [themeId, accentId, themeMode, contrastLevel],
   );
 
   const queueRef = useRef(queue);
@@ -277,8 +288,23 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
 
   const setThemeId = useCallback((id: ThemeId) => {
+    const derived = deriveModeAndContrast(id);
     setThemeIdState(id);
+    setThemeModeState(derived.mode);
+    setContrastLevelState(derived.contrast);
     storage.saveTheme(id);
+    storage.saveThemeMode(derived.mode);
+    storage.saveContrast(derived.contrast);
+  }, []);
+
+  const setThemeMode = useCallback((mode: ThemeMode) => {
+    setThemeModeState(mode);
+    storage.saveThemeMode(mode);
+  }, []);
+
+  const setContrastLevel = useCallback((contrast: ContrastLevel) => {
+    setContrastLevelState(contrast);
+    storage.saveContrast(contrast);
   }, []);
 
   const setAccentId = useCallback((id: AccentId) => {
@@ -302,6 +328,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const syncLockScreenForTrack = useCallback((playlist: AudioPlaylist, track: Track) => {
+    if (IS_EXPO_GO) {
+      return;
+    }
     const baseMeta = {
       title: track.title,
       artist: track.artist,
@@ -462,6 +491,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       storage.loadRecent(),
       storage.loadPrefs(),
       storage.loadTheme(),
+      storage.loadThemeMode(),
+      storage.loadContrast(),
       storage.loadAccent(),
       storage.loadOverrides(),
       storage.loadEqualizer(),
@@ -473,6 +504,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           savedRecent,
           savedPrefs,
           savedTheme,
+          savedThemeMode,
+          savedContrast,
           savedAccent,
           savedOverrides,
           savedEq,
@@ -485,7 +518,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           setShuffle(savedPrefs.shuffle);
           repeatModeRef.current = savedPrefs.repeatMode;
           setRepeatMode(savedPrefs.repeatMode);
+          const derived = deriveModeAndContrast(savedTheme);
           setThemeIdState(savedTheme);
+          setThemeModeState(savedThemeMode ?? derived.mode);
+          setContrastLevelState(savedContrast ?? derived.contrast);
           setAccentIdState(savedAccent);
           setTrackOverrides(savedOverrides);
           equalizerRef.current = savedEq;
@@ -536,10 +572,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // Ignore
       }
-      try {
-        playlist?.clearLockScreenControls();
-      } catch {
-        // Ignore
+      if (!IS_EXPO_GO) {
+        try {
+          playlist?.clearLockScreenControls();
+        } catch {
+          // Ignore
+        }
       }
       try {
         releaseEqualizer();
@@ -650,6 +688,30 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       const isPlayingFromSameQueue =
         !hasNewQueue || isSameQueue(queueRef.current, finalQueue);
+
+      // If the tapped track is already the active track, keep playing/resume from its
+      // current position instead of clearing and reloading it from 0:00.
+      const playlist = playlistRef.current;
+      if (playlist && currentTrackIdRef.current === track.id && playlist.trackCount > 0) {
+        if (!isPlayingFromSameQueue) {
+          originalQueueRef.current = finalQueue;
+          const nextQueue =
+            shuffleRef.current && finalQueue.length > 1
+              ? buildShuffledQueueKeepingCurrent(finalQueue, track)
+              : finalQueue;
+          const nextIdx = nextQueue.findIndex((t) => t.id === track.id);
+          queueRef.current = nextQueue;
+          setQueue(nextQueue);
+          if (nextIdx !== -1) {
+            currentIndexRef.current = nextIdx;
+            setCurrentIndex(nextIdx);
+          }
+        }
+        if (!playlist.playing) {
+          playlist.play();
+        }
+        return;
+      }
 
       if (isPlayingFromSameQueue && queueRef.current.length > 0) {
         const curIdx = queueRef.current.findIndex((t) => t.id === track.id);
@@ -790,7 +852,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     releaseEqualizer();
     try {
       playlist?.pause();
-      playlist?.clearLockScreenControls();
+      if (!IS_EXPO_GO) {
+        playlist?.clearLockScreenControls();
+      }
       playlist?.clear();
     } catch {
       // Ignore
@@ -989,9 +1053,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<PlayerContextValue>(
     () => ({
       themeId,
+      themeMode,
+      contrastLevel,
       accentId,
       themeColors,
       setThemeId,
+      setThemeMode,
+      setContrastLevel,
       setAccentId,
       equalizer,
       setEqualizer,
@@ -1038,9 +1106,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       themeId,
+      themeMode,
+      contrastLevel,
       accentId,
       themeColors,
       setThemeId,
+      setThemeMode,
+      setContrastLevel,
       setAccentId,
       equalizer,
       setEqualizer,

@@ -11,7 +11,11 @@ export type SortOption =
   | 'duration_asc'
   | 'artist_asc';
 
-export type ThemeId = 'midnight' | 'obsidian' | 'slate';
+export type ThemeId = 'midnight' | 'obsidian' | 'slate' | 'light';
+
+export type ThemeMode = 'dark' | 'light';
+
+export type ContrastLevel = 'soft' | 'standard' | 'high';
 
 export type AccentId = 'blue' | 'cyan' | 'indigo' | 'emerald' | 'rose';
 

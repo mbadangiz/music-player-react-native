@@ -98,12 +98,15 @@ export default function PlaylistsScreen() {
             style={styles.backBtn}
             hitSlop={10}
           >
-            <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
+            <Ionicons name="arrow-back" size={22} color={themeColors.textPrimary} />
             <View style={styles.headerTextWrap}>
-              <Text numberOfLines={1} style={styles.headerTitle}>
+              <Text
+                numberOfLines={1}
+                style={[styles.headerTitle, { color: themeColors.textPrimary }]}
+              >
                 {selectedPlaylist.name}
               </Text>
-              <Text style={styles.headerSubtitle}>
+              <Text style={[styles.headerSubtitle, { color: themeColors.textSecondary }]}>
                 {selectedTracks.length}{' '}
                 {selectedTracks.length === 1 ? 'song' : 'songs'}
               </Text>
@@ -179,9 +182,9 @@ export default function PlaylistsScreen() {
               <Ionicons
                 name="musical-note-outline"
                 size={40}
-                color={COLORS.textMuted}
+                color={themeColors.textMuted}
               />
-              <Text style={styles.emptyText}>
+              <Text style={[styles.emptyText, { color: themeColors.textSecondary }]}>
                 This playlist is empty. Add songs from your offline library.
               </Text>
               <Pressable
@@ -239,8 +242,10 @@ export default function PlaylistsScreen() {
     >
       <View style={styles.header}>
         <View style={styles.headerTextWrap}>
-          <Text style={styles.headerTitle}>Playlists</Text>
-          <Text style={styles.headerSubtitle}>
+          <Text style={[styles.headerTitle, { color: themeColors.textPrimary }]}>
+            Playlists
+          </Text>
+          <Text style={[styles.headerSubtitle, { color: themeColors.textSecondary }]}>
             {playlists.length} {playlists.length === 1 ? 'playlist' : 'playlists'}
           </Text>
         </View>
@@ -259,8 +264,8 @@ export default function PlaylistsScreen() {
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
           <View style={styles.emptyBox}>
-            <Ionicons name="list-outline" size={42} color={COLORS.textMuted} />
-            <Text style={styles.emptyText}>
+            <Ionicons name="list-outline" size={42} color={themeColors.textMuted} />
+            <Text style={[styles.emptyText, { color: themeColors.textSecondary }]}>
               No playlists yet. Create a playlist and pick your favorite tracks.
             </Text>
             <Pressable
@@ -284,10 +289,13 @@ export default function PlaylistsScreen() {
               iconName="list"
             />
             <View style={styles.playlistInfo}>
-              <Text numberOfLines={1} style={styles.playlistName}>
+              <Text
+                numberOfLines={1}
+                style={[styles.playlistName, { color: themeColors.textPrimary }]}
+              >
                 {item.name}
               </Text>
-              <Text style={styles.playlistMeta}>
+              <Text style={[styles.playlistMeta, { color: themeColors.textSecondary }]}>
                 {item.trackIds.length} {item.trackIds.length === 1 ? 'song' : 'songs'}
               </Text>
             </View>
@@ -296,9 +304,9 @@ export default function PlaylistsScreen() {
               hitSlop={10}
               style={styles.deleteIconBtn}
             >
-              <Ionicons name="trash-outline" size={18} color={COLORS.textMuted} />
+              <Ionicons name="trash-outline" size={18} color={themeColors.textMuted} />
             </Pressable>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
+            <Ionicons name="chevron-forward" size={18} color={themeColors.textMuted} />
           </Pressable>
         )}
         contentContainerStyle={styles.listContent}

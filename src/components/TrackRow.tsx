@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
+import { usePlayer } from '../context/PlayerContext';
 import type { Track } from '../types/music';
 import { formatDuration } from '../utils/formatters';
 import { ArtworkTile } from './ArtworkTile';
@@ -27,13 +28,18 @@ export const TrackRow = memo(function TrackRow({
   onToggleFavorite,
   onMorePress,
 }: TrackRowProps) {
+  const { themeColors } = usePlayer();
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
-        isActive && styles.rowActive,
-        isHighlighted && styles.rowHighlighted,
+        isActive && { backgroundColor: themeColors.primaryMuted },
+        isHighlighted && {
+          backgroundColor: themeColors.primaryMuted,
+          borderLeftWidth: 3,
+          borderLeftColor: themeColors.primaryLight,
+        },
         pressed && styles.rowPressed,
       ]}
     >
@@ -49,15 +55,31 @@ export const TrackRow = memo(function TrackRow({
       <View style={styles.info}>
         <Text
           numberOfLines={1}
-          style={[styles.title, isActive && styles.titleActive]}
+          style={[
+            styles.title,
+            { color: isActive ? themeColors.primaryLight : themeColors.textPrimary },
+          ]}
         >
           {track.title}
         </Text>
         <View style={styles.metaRow}>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{track.extension}</Text>
+          <View
+            style={[
+              styles.badge,
+              {
+                backgroundColor: themeColors.card,
+                borderColor: themeColors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.badgeText, { color: themeColors.textSecondary }]}>
+              {track.extension}
+            </Text>
           </View>
-          <Text numberOfLines={1} style={styles.subtitle}>
+          <Text
+            numberOfLines={1}
+            style={[styles.subtitle, { color: themeColors.textSecondary }]}
+          >
             {track.artist} · {formatDuration(track.duration)}
           </Text>
         </View>
@@ -71,13 +93,13 @@ export const TrackRow = memo(function TrackRow({
         <Ionicons
           name={isFavorite ? 'heart' : 'heart-outline'}
           size={20}
-          color={isFavorite ? COLORS.primaryLight : COLORS.textMuted}
+          color={isFavorite ? themeColors.primaryLight : themeColors.textMuted}
         />
       </Pressable>
 
       {onMorePress ? (
         <Pressable onPress={onMorePress} hitSlop={10} style={styles.iconButton}>
-          <Ionicons name="ellipsis-vertical" size={18} color={COLORS.textSecondary} />
+          <Ionicons name="ellipsis-vertical" size={18} color={themeColors.textSecondary} />
         </Pressable>
       ) : null}
     </Pressable>
